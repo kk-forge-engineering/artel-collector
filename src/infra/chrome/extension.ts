@@ -103,7 +103,7 @@ export function newExtensionCollectorOn(
   refreshUninstallPage = refresh;
   if (isWorker) {
     if (isHealth) {
-      void setHealthUninstallPage(options.uninstallPage ?? "", options.onError);
+      void setHealthUninstallPage(options.uninstallPage, options.onError);
     }
     listenAsWorker(collector, {
       queueKey: `artel.${options.key}.${QUEUE_KEY}`,
@@ -252,11 +252,19 @@ async function closeToContentScripts(
 }
 
 async function setHealthUninstallPage(
-  page: string,
+  page: string | undefined,
   onError: ((error: Error) => void) | undefined,
 ): Promise<void> {
   try {
-    await chromeApi().runtime.setUninstallURL(page);
+    const { runtime } = chromeApi();
+    if (page === undefined) {
+      await runtime.setUninstallURL("");
+      return;
+    }
+    const url = new URL(page);
+    url.searchParams.set("version", runtime.getManifest().version);
+    url.searchParams.set("source", "uninstall");
+    await runtime.setUninstallURL(url.href);
   } catch (error) {
     reportTo(onError, error);
   }
