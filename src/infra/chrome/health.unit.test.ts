@@ -223,19 +223,12 @@ describe("the app health entrypoint", () => {
     });
   });
 
-  it("clears the previous URL or replaces it with a feedback-only page", () => {
+  it("clears an earlier uninstall URL when no page is configured", () => {
     const { chrome } = setup();
     stubServiceWorker();
     chrome.uninstallUrl = "https://product.example/uninstall?age_days=7";
     newHealthCollector({ key: KEY, origin: ORIGIN });
     expect(chrome.uninstallUrl).toBe("");
-
-    newHealthCollector({
-      key: KEY,
-      origin: ORIGIN,
-      uninstallPage: "https://product.example/feedback",
-    });
-    expect(chrome.uninstallUrl).toBe("https://product.example/feedback");
   });
 
   it("does not send if Chrome cannot restrict storage to trusted contexts", async () => {

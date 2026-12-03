@@ -39,9 +39,14 @@ whole number from 0 to 86,400,000 inclusive. Out-of-range values are refused. Th
 or exception messages.
 
 Events carry the build version, platform, the primary subtag of the interface language when supplied, first-of-period marks and install age buckets.
-They carry no id, session, page or referrer. Use Chrome 102 or later for trusted storage. The worker clears any
-previous uninstall URL or replaces it with `uninstallPage`, a feedback-only HTTPS URL without a query or fragment. `isEnabled()` reads the stored preference, which defaults to enabled.
-`setEnabled(false)` clears pending events and stops recording. It sends no last event. `flush()` sends pending events.
+They carry no id, session, page or referrer. Use Chrome 102 or later for trusted storage.
+`isEnabled()` reads the stored app health preference, which defaults to enabled.
+`setEnabled(false)` clears pending app health events and stops recording them. It sends no last app health event.
+`flush()` sends pending app health events.
+
+The worker registers `uninstallPage` at startup, including when app health reports are off. Supply a bare HTTPS URL
+without a query or fragment. The registered URL adds only the manifest version and `source=uninstall`. The page
+can report that the extension was removed. Without `uninstallPage`, the worker clears any previous uninstall URL.
 
 ## Install
 
