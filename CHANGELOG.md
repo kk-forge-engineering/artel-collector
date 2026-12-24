@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - `@kk-forge/artel-collector/health-setting` gives the label, the text and the link of the app health switch in 52 languages. The link opens the `#app-health` section of the product's privacy policy. An extension drops its own copies of these texts.
+- `installed`, `updated`, `uninstalled` and `welcome_opened` take no first-of-period mark and count no active day, as `opted_out` already did, since none of them is use of the product. A browser updates an extension by itself. The `updated` of such an update counted the user as active and took the marks from the first event of use after it. `active_days` in `uninstallParams()` leaves out days with only these events.
 
 ## 0.9.0
 

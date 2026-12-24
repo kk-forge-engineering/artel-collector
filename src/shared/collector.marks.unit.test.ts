@@ -84,6 +84,7 @@ describe("marks of events the collector drops", () => {
   it("keeps the marks of an installed that went stale after its requests, since the intake may have stored it", async () => {
     const { harness, outage } = newHarnessWithOutage();
     await harness.collector.installed();
+    await harness.collector.track("used");
     await harness.settle();
 
     // The intake is down for two days of the same ISO week and month.
@@ -104,6 +105,7 @@ describe("marks of events the collector drops", () => {
     let id: string | undefined;
     const harness = newHarness({ getId: () => id });
     await harness.collector.installed();
+    await harness.collector.track("used");
     for (let index = 0; index < 20; index++) {
       // Each event after ten idle minutes opens a new session, so a new envelope.
       await harness.clock.advance(11 * 60_000);
@@ -112,16 +114,19 @@ describe("marks of events the collector drops", () => {
 
     id = "alice";
     await harness.collector.installed();
+    await harness.collector.track("used");
     await harness.collector.flush();
 
-    const installed = harness.fetch.events.filter((event) => event.name === "installed");
-    expect(installed.map((event) => event.first)).toEqual([ALL_PERIODS]);
-    expect(harness.fetch.events.filter((event) => event.first !== undefined)).toHaveLength(1);
+    expect(harness.fetch.eventNames.filter((name) => name === "installed")).toHaveLength(1);
+    expect(harness.fetch.events.filter((event) => event.first !== undefined)).toEqual([
+      expect.objectContaining({ name: "used", first: ALL_PERIODS }),
+    ]);
   });
 
   it("keeps the marks of an envelope that went in a request when the 20-envelope cap drops it", async () => {
     const { harness, outage } = newHarnessWithOutage({ getId: () => "alice" });
     await harness.collector.installed();
+    await harness.collector.track("used");
     await harness.settle();
     for (let index = 0; index < 20; index++) {
       await harness.clock.advance(11 * 60_000);
@@ -163,12 +168,12 @@ describe("marks of events the collector drops", () => {
 
   it("gives back the marks taken before a write of the session failed, so installed still goes", async () => {
     const memory = newMemoryStorage();
-    let isFailing = true;
+    let failures = 2;
     const storage: StorageAdapter = {
       get: (key) => memory.get(key),
       set: async (key, value) => {
-        if (isFailing && key === storageKey("session")) {
-          isFailing = false;
+        if (failures > 0 && key === storageKey("session")) {
+          failures--;
           throw new Error("quota");
         }
         await memory.set(key, value);
@@ -177,14 +182,17 @@ describe("marks of events the collector drops", () => {
     await memory.set(storageKey("state"), AnalyticsState.Identified);
     const harness = newHarness({ storage, getId: () => "alice" });
 
-    await harness.collector.installed();
-    await harness.collector.installed();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await harness.collector.installed();
+      await harness.collector.track("used");
+    }
     await harness.settle();
 
-    expect(harness.fetch.events).toEqual([
-      expect.objectContaining({ name: "installed", first: ALL_PERIODS }),
+    expect(harness.fetch.events.map((event) => [event.name, event.first])).toEqual([
+      ["installed", undefined],
+      ["used", ALL_PERIODS],
     ]);
-    expect(harness.errors).toEqual([new Error("quota")]);
+    expect(harness.errors).toEqual([new Error("quota"), new Error("quota")]);
   });
 
   it("never drops an opted_out for the 20-envelope cap, but the oldest envelope after it", async () => {
@@ -220,15 +228,18 @@ describe("marks of events the collector drops", () => {
     };
     const collector = harness.restart({ storage });
     await collector.installed();
+    await collector.track("used");
 
     isQueueWriteFailing = false;
     await collector.installed();
+    await collector.track("used");
     await collector.flush();
 
-    expect(harness.fetch.events).toEqual([
-      expect.objectContaining({ name: "installed", first: ALL_PERIODS }),
+    expect(harness.fetch.events.map((event) => [event.name, event.first])).toEqual([
+      ["installed", undefined],
+      ["used", ALL_PERIODS],
     ]);
-    expect(harness.errors).toEqual([new Error("quota")]);
+    expect(harness.errors).toEqual([new Error("quota"), new Error("quota")]);
   });
 });
 
@@ -360,15 +371,18 @@ describe("marks of envelopes no request carried", () => {
   it("gives back the marks of a forgotten user's envelope that went in a request, since the intake deletes its events", async () => {
     const { harness, outage } = newHarnessWithOutage({ getId: () => "alice" });
     await harness.collector.installed();
+    await harness.collector.track("used");
     await harness.settle();
 
     outage.isDown = false;
     await harness.collector.forget("alice");
     await harness.collector.installed();
+    await harness.collector.track("used");
     await harness.clock.advance(MAX_RETRY_DELAY_MS);
 
     expect(harness.fetch.events.map((event) => [event.name, event.first])).toEqual([
-      ["installed", ALL_PERIODS],
+      ["installed", undefined],
+      ["used", ALL_PERIODS],
     ]);
   });
 });

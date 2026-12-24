@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SentEvent } from "#tests/fakeFetch.js";
-import { AnalyticsState } from "./exports.js";
+import { AnalyticsState, type Collector } from "./exports.js";
 import { newHarness, storageKey, USER_ID, type Harness } from "#tests/harness.js";
 
 /** Tracks one event at each local time in turn and returns what the collector sent for each. */
@@ -12,6 +12,51 @@ async function eventsAt(harness: Harness, localTimes: string[]): Promise<SentEve
   }
   return harness.fetch.events;
 }
+
+describe("the events that are not use", () => {
+  it.each([
+    { name: "installed", send: (collector: Collector) => collector.installed() },
+    { name: "updated", send: (collector: Collector) => collector.updated() },
+    { name: "welcome_opened", send: (collector: Collector) => collector.track("welcome_opened") },
+    { name: "uninstalled", send: (collector: Collector) => collector.track("uninstalled") },
+  ])("leaves every mark and the active day to the use after $name", async ({ name, send }) => {
+    const harness = newHarness();
+
+    await send(harness.collector);
+    expect((await harness.collector.uninstallParams())?.active_days).toBe("0");
+    await harness.collector.track("report_exported");
+    await harness.settle();
+
+    expect(harness.fetch.events).toEqual([
+      { name, day: "2026-10-29" },
+      {
+        name: "report_exported",
+        day: "2026-10-29",
+        first: ["day", "week", "month", "quarter", "year"],
+        age_days: 0,
+        age_months: 0,
+      },
+    ]);
+    expect((await harness.collector.uninstallParams())?.active_days).toBe("1");
+  });
+});
+
+describe("the system events that are use", () => {
+  it.each(["page_view", "install_click"])(
+    "marks the periods and the active day on %s",
+    async (name) => {
+      const harness = newHarness();
+
+      await harness.collector.track(name);
+      await harness.settle();
+
+      expect(harness.fetch.events.map((event) => event.first)).toEqual([
+        ["day", "week", "month", "quarter", "year"],
+      ]);
+      expect((await harness.collector.uninstallParams())?.active_days).toBe("1");
+    },
+  );
+});
 
 describe("period marks", () => {
   it("marks every period on the first event ever, and none on the next one that day", async () => {
@@ -171,7 +216,7 @@ describe("install age in the identified state", () => {
     expect(nextDay).not.toHaveProperty("age_months");
   });
 
-  it("counts the install from the first use, not from the first event", async () => {
+  it("counts the install from the first call, not from the first event", async () => {
     const harness = newHarness({ getId: () => USER_ID });
     harness.clock.setLocal("2026-10-01T10:00:00");
     await harness.collector.getState();

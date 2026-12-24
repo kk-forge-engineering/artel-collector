@@ -27,16 +27,20 @@ export const PAGE_VIEW = "page_view";
 export const UNINSTALLED = "uninstalled";
 
 /**
- * The intake's `system_events`: the events it takes from every product without the product's allowlist. The collector
- * sends the lifecycle ones, and the product's own pages and site send the rest.
+ * The system events that are not use of the product, such as an update the browser installs by itself. They take no
+ * first-of-period mark and count no active day, so the marks stay for the first event of use in the period.
  */
-export const SYSTEM_EVENTS: readonly string[] = [
+export const NON_USE_EVENTS: readonly string[] = [
   ...Object.values(LifecycleEvent),
   UNINSTALLED,
   "welcome_opened",
-  PAGE_VIEW,
-  "install_click",
 ];
+
+/**
+ * The intake's `system_events`: the events it takes from every product without the product's allowlist. The collector
+ * sends the lifecycle ones, and the product's own pages and site send the rest.
+ */
+export const SYSTEM_EVENTS: readonly string[] = [...NON_USE_EVENTS, PAGE_VIEW, "install_click"];
 
 /**
  * Event parameters. The intake drops the whole event when a parameter is off the product's allowlist, when an enum
@@ -49,11 +53,11 @@ export interface UsageEvent {
   name: string;
   /** The user's local calendar day the event happened on. */
   day: string;
-  /** The periods, such as the day, in which this event is the user's first one. */
+  /** The periods, such as the day, in which this event is the user's first event of use. */
   first?: Period[];
-  /** Days since install, as a bucket without an `id`. Only the first event of a day carries it. */
+  /** Days since install, as a bucket without an `id`. Only the first event of use of a day carries it. */
   age_days?: number;
-  /** Months since install, as a bucket without an `id`. Only the first event of a month carries it. */
+  /** Months since install, as a bucket without an `id`. Only the first event of use of a month carries it. */
   age_months?: number;
   params?: EventParams;
   page?: string;

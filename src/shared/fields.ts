@@ -86,7 +86,7 @@ function bucketOf(value: number, buckets: readonly number[]): number {
   return bucket;
 }
 
-/** Returns the bucket for the number of days with at least one event. */
+/** Returns the bucket for the number of days with at least one event of use. */
 export function activeDaysBucket(days: number): ActiveDaysBucket {
   if (days <= 0) {
     return ActiveDaysBucket.None;
@@ -101,7 +101,7 @@ export function activeDaysBucket(days: number): ActiveDaysBucket {
 }
 
 /**
- * Returns the event to queue. It carries install ages only on the first event of a day or a month, exact or as buckets
+ * Returns the event to queue. It carries install ages only on the first event of use of a day or a month, exact or as buckets
  * by `isAgeExact`.
  */
 export function newEvent({
