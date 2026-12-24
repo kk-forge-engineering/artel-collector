@@ -26,6 +26,7 @@ import * as infra from "./infra/exports.js";
 import type { DesktopCollectorOptions, WebCollectorOptions } from "./infra/exports.js";
 import * as extension from "./infra/chrome/exports.js";
 import * as health from "./infra/chrome/health.js";
+import * as setting from "./shared/healthSetting.js";
 import type { ExtensionCollectorOptions } from "./infra/chrome/exports.js";
 import * as testing from "./testing/exports.js";
 import type { RecordedEvent, RecordingCollector } from "./testing/exports.js";
@@ -74,6 +75,7 @@ describe("the public API", () => {
     expect(new Set(Object.keys(health))).toEqual(
       new Set(["newHealthCollector", "newHealthContentScriptCollector"]),
     );
+    expect(new Set(Object.keys(setting))).toEqual(new Set(["healthSetting"]));
     expect(new Set(Object.keys(testing))).toEqual(
       new Set(["newRecordingCollector", "queuedEvents"]),
     );

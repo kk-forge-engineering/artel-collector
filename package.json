@@ -1,6 +1,6 @@
 {
   "name": "@kk-forge/artel-collector",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Sends product events and app health reports to the intake service",
   "license": "MIT",
   "author": "KK Forge",
@@ -35,6 +35,10 @@
     "./health": {
       "types": "./dist/infra/chrome/health.d.ts",
       "default": "./dist/infra/chrome/health.js"
+    },
+    "./health-setting": {
+      "types": "./dist/shared/healthSetting.d.ts",
+      "default": "./dist/shared/healthSetting.js"
     },
     "./testing": {
       "types": "./dist/testing/exports.d.ts",

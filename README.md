@@ -48,6 +48,21 @@ The worker registers `uninstallPage` at startup, including when app health repor
 without a query or fragment. The registered URL adds only the manifest version and `source=uninstall`. The page
 can report that the extension was removed. Without `uninstallPage`, the worker clears any previous uninstall URL.
 
+### The switch in the settings
+
+`@kk-forge/artel-collector/health-setting` gives the texts and the link of the app health switch in 52 languages, so every extension shows the same ones. The extension draws the switch in its own style.
+
+```ts
+import { healthSetting } from "@kk-forge/artel-collector/health-setting";
+
+const { label, text, linkText, linkUrl } = healthSetting({
+  language: chrome.i18n.getUILanguage(),
+  privacyPage: "https://kk-forge.com/products/<product>/privacy",
+});
+```
+
+`privacyPage` is the address of the policy without a `#` part, and `linkUrl` opens the `#app-health` section. A language without a translation gets English. Import this entry only in the page that shows the switch: it carries every translation, about 16 KB. No other entry loads it.
+
 ## Install
 
 ```sh
@@ -251,15 +266,16 @@ A `get` or `set` that fails goes to `onError`, and the method that called it sto
 
 The package publishes one entry point for each layer of its code:
 
-| Entry point                              | Holds                                                                                                                          |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `@kk-forge/artel-collector`              | what reads no host: the types, the enums, `detectBrowser`, the checks of "Testing" and `newMemoryStorage()`                    |
-| `@kk-forge/artel-collector/infra`        | what reads the host: `newCollector`, `newHttpTransport`, `systemClock`, and the code of "Website or web app" and "Desktop app" |
-| `@kk-forge/artel-collector/infra/chrome` | the ordinary Chrome extension collector                                                                                        |
-| `@kk-forge/artel-collector/health`       | the app health collector and content-script adapter for Chrome extensions                                                      |
-| `@kk-forge/artel-collector/testing`      | the helpers of "Testing"                                                                                                       |
+| Entry point                                | Holds                                                                                                                          |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `@kk-forge/artel-collector`                | what reads no host: the types, the enums, `detectBrowser`, the checks of "Testing" and `newMemoryStorage()`                    |
+| `@kk-forge/artel-collector/infra`          | what reads the host: `newCollector`, `newHttpTransport`, `systemClock`, and the code of "Website or web app" and "Desktop app" |
+| `@kk-forge/artel-collector/infra/chrome`   | the ordinary Chrome extension collector                                                                                        |
+| `@kk-forge/artel-collector/health`         | the app health collector and content-script adapter for Chrome extensions                                                      |
+| `@kk-forge/artel-collector/health-setting` | the texts and the policy link of the app health switch                                                                         |
+| `@kk-forge/artel-collector/testing`        | the helpers of "Testing"                                                                                                       |
 
-An extension imports its collector entrypoint in the scripts that start its service worker, pages and content scripts. An extension in health mode imports only `@kk-forge/artel-collector/health`.
+An extension imports its collector entrypoint in the scripts that start its service worker, pages and content scripts. An extension in health mode imports only `@kk-forge/artel-collector/health`, and `@kk-forge/artel-collector/health-setting` in the page that shows the switch.
 
 ### Website or web app
 
