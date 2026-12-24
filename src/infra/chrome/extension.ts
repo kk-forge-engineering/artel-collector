@@ -45,7 +45,7 @@ export type ExtensionCollectorOptions = Omit<CommonOptions, "storage" | "version
   version?: string | undefined;
   /**
    * The address of the page Chrome opens when the user removes the extension. The collector sets it with the fields of
-   * `uninstallParams()` in its query at construction, after each `setState` and after the first event of a local day.
+   * `uninstallParams()` in its query at construction, after each `setState` and after the first event of use of a local day.
    * Left out, the collector sets none.
    */
   uninstallPage?: string | undefined;
@@ -86,7 +86,7 @@ export function newExtensionCollectorOn(
     lock: options.lock ?? newWebLock(),
     browserLanguage: options.browserLanguage ?? navigator.language,
   };
-  // `onNewDay` refreshes the uninstall page, since a day's first event changes its `active_days`. The collector queues
+  // `onNewDay` refreshes the uninstall page, since a day's first event of use changes its `active_days`. The collector queues
   // no event before `refreshUninstallPage` is set below.
   let refreshUninstallPage: (() => Promise<void>) | undefined;
   const onNewDay = (): void => void refreshUninstallPage?.();

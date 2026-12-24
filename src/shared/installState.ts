@@ -36,7 +36,7 @@ const StorageKey = {
   LastId: "last_id",
   Session: "session",
   SessionSeen: "session_seen",
-  /** The local days with a queued or sent event, as a JSON list of `YYYY-MM-DD`. */
+  /** The local days with a queued or sent event of use, as a JSON list of `YYYY-MM-DD`. */
   ActiveDays: "active_days",
   firstOf: (period: Period) => `first.${period}`,
 } as const;
@@ -45,7 +45,7 @@ const StorageKey = {
 export interface EventStamp {
   today: CalendarDate;
   installDay: CalendarDate;
-  /** The periods this event is the first of. */
+  /** The periods this event is the first event of use in. */
   first: Period[];
   session?: string;
 }
@@ -86,11 +86,11 @@ interface InstallState {
   /** Returns the stored install day, or stores and returns `today` when none is stored. */
   installDayOr(today: CalendarDate): Promise<CalendarDate>;
   /**
-   * Takes the first-of-period marks for an event at `timestamp`, counts a new active day and renews a named session. A
-   * failure gives back the marks it took.
+   * Renews a named session for an event at `timestamp`. For an event of use, also takes the first-of-period marks
+   * and counts a new active day. A failure gives back the marks it took.
    */
-  stamp(timestamp: number, hasId: boolean): Promise<EventStamp>;
-  /** Returns the number of local days with a queued or sent event. */
+  stamp(timestamp: number, event: { hasId: boolean; isUse: boolean }): Promise<EventStamp>;
+  /** Returns the number of local days with a queued or sent event of use. */
   activeDays(): Promise<number>;
 }
 
@@ -162,7 +162,7 @@ export function newInstallState({
     for (const period of first) {
       await giveBackMark(period, day);
     }
-    // The event that took the day's first mark was the day's first. Its give-back takes the day out of the count.
+    // The event that took the day's first mark was the day's first event of use. Its give-back takes the day out of the count.
     if (first.includes(Period.Day)) {
       await uncountActiveDay(formatDay(day));
     }
@@ -270,12 +270,14 @@ export function newInstallState({
 
     installDayOr,
 
-    stamp: async (timestamp, hasId) => {
+    stamp: async (timestamp, { hasId, isUse }) => {
       const today = localDateAt(timestamp);
       const installDay = await installDayOr(today);
       const first: Period[] = [];
       try {
-        await takeFirstMarks(today, first);
+        if (isUse) {
+          await takeFirstMarks(today, first);
+        }
         const isNewDay = first.includes(Period.Day);
         if (isNewDay) {
           await countActiveDay(formatDay(today));

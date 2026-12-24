@@ -79,7 +79,7 @@ export interface CommonOptions {
   clock?: Clock | undefined;
   /**
    * Runs an operation while no other context that shares `storage` runs one. Without it, two contexts recording at once
-   * may both mark the first event of a day, or both send one envelope, and an event another context records during an
+   * may both mark a day's first event of use, or both send one envelope, and an event another context records during an
    * opt-out may still leave.
    */
   lock?: Lock | undefined;
@@ -152,7 +152,7 @@ export interface PageFields {
   referrer?: string;
 }
 
-/** Bucket for the number of days with at least one event. */
+/** Bucket for the number of days with at least one event of use. */
 export const ActiveDaysBucket = {
   None: "0",
   One: "1",
@@ -166,7 +166,7 @@ export type ActiveDaysBucket = (typeof ActiveDaysBucket)[keyof typeof ActiveDays
 export interface UninstallParams extends ProductFields {
   /** Days since install: exact up to 31 in a state with an id, a bucket otherwise. */
   age_days: number;
-  /** The bucket of the number of local days with an event. */
+  /** The bucket of the number of local days with an event of use. */
   active_days: ActiveDaysBucket;
 }
 

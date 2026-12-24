@@ -317,11 +317,16 @@ describe("uninstallPage", () => {
     expect(urls.map((url) => new URL(url).searchParams.has("age_days"))).toEqual([true]);
   });
 
-  it("counts the install day once installed is recorded on it", async () => {
-    const { chrome } = newExtensionHarness({ isWorker: true, uninstallPage: UNINSTALL_PAGE });
+  it("counts the install day once the user uses the product on it, and not for installed alone", async () => {
+    const { chrome, collector } = newExtensionHarness({
+      isWorker: true,
+      uninstallPage: UNINSTALL_PAGE,
+    });
     await expect.poll(() => chrome.uninstallUrl).toContain("active_days=0");
 
     chrome.install("install");
+    expect((await collector.uninstallParams())?.active_days).toBe("0");
+    await collector.track("used");
 
     await expect.poll(() => new URL(chrome.uninstallUrl).searchParams.get("active_days")).toBe("1");
   });
