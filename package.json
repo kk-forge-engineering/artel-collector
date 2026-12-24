@@ -36,6 +36,10 @@
       "types": "./dist/infra/chrome/health.d.ts",
       "default": "./dist/infra/chrome/health.js"
     },
+    "./health-setting": {
+      "types": "./dist/shared/healthSetting.d.ts",
+      "default": "./dist/shared/healthSetting.js"
+    },
     "./testing": {
       "types": "./dist/testing/exports.d.ts",
       "default": "./dist/testing/exports.js"

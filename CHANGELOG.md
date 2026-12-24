@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `@kk-forge/artel-collector/health-setting` gives the label, the text and the link of the app health switch in 52 languages. The link opens the `#app-health` section of the product's privacy policy. An extension drops its own copies of these texts.
+
 ## 0.9.0
 
 - Chrome extensions with a health channel import the app health collector from `@kk-forge/artel-collector/health`. Use the intake origin, the channel key and the product's error code list. The collector posts completed operations and lifecycle events to `/v1/public/health`, subject to the local reporting preference.
