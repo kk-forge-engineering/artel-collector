@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `installed`, `updated`, `uninstalled` and `welcome_opened` take no first-of-period mark and count no active day, as `opted_out` already did, since none of them is use of the product. A browser updates an extension by itself. The `updated` of such an update counted the user as active and took the marks from the first event of use after it. `active_days` in `uninstallParams()` leaves out days with only these events.
+
 ## 0.9.0
 
 - Chrome extensions with a health channel import the app health collector from `@kk-forge/artel-collector/health`. Use the intake origin, the channel key and the product's error code list. The collector posts completed operations and lifecycle events to `/v1/public/health`, subject to the local reporting preference.

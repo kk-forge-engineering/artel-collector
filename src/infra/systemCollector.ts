@@ -15,8 +15,8 @@ export function newCollector(options: CollectorOptions): Collector {
 }
 
 /**
- * Returns a collector, as `newCollector` does, that calls `onNewDay` inside its lock each time it queues the first
- * event of a local day. That event adds the day to the active days.
+ * Returns a collector, as `newCollector` does, that calls `onNewDay` inside its lock each time it queues the first event
+ * of use of a local day. That event adds the day to the active days.
  */
 export function newCollectorNotingDays(
   options: CollectorOptions,

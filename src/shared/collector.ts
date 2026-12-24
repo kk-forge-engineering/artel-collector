@@ -1,5 +1,11 @@
 import { daysBetween, formatDay, localDateAt, Period } from "./calendar.js";
-import { LifecycleEvent, UNINSTALLED, type EventParams, type UsageEvent } from "./envelope.js";
+import {
+  LifecycleEvent,
+  NON_USE_EVENTS,
+  UNINSTALLED,
+  type EventParams,
+  type UsageEvent,
+} from "./envelope.js";
 import {
   activeDaysBucket,
   ageInDays,
@@ -52,7 +58,7 @@ export interface Host {
 
 /**
  * Returns a collector that throws as `newCollector` in `src/infra/systemCollector.ts` describes. It calls `onNewDay`
- * inside its lock each time it queues the first event of a local day, which adds the day to the active days. It ignores
+ * inside its lock each time it queues the first event of use of a local day, which adds the day to the active days. It ignores
  * `options.clock`, so the caller puts that clock into `host`.
  */
 export function newCollectorOn({
@@ -310,7 +316,10 @@ export function newCollectorOn({
     let dropped: QueuedEnvelope[];
     let isNewDay = false;
     try {
-      const stamp = await install.stamp(clock.now(), identity !== undefined);
+      const stamp = await install.stamp(clock.now(), {
+        hasId: identity !== undefined,
+        isUse: !NON_USE_EVENTS.includes(name),
+      });
       isNewDay = stamp.first.includes(Period.Day);
       event = newEvent({
         name,
@@ -335,7 +344,7 @@ export function newCollectorOn({
         { awaitsId: fields.idKind !== undefined && identity === undefined },
       );
     } catch (error) {
-      // A failure before the queue holds the event loses it. Its marks go back, so the next event takes them and the
+      // A failure before the queue holds the event loses it. Its marks go back, so the next event of use takes them and the
       // day still counts. A failed stamp gave back its own first-of-period marks.
       await install.giveBack([
         {
