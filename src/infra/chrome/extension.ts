@@ -66,11 +66,10 @@ export function newExtensionCollector<M extends Mode>(
   options: ExtensionCollectorOptions & { mode: M },
 ): Collector<M>;
 export function newExtensionCollector(options: ExtensionCollectorOptions): Collector {
-  return buildExtensionCollector(options);
+  return newExtensionCollectorOn(options);
 }
 
-/** Builds the collector for an extension; the health constructor passes the allowed error codes. */
-export function buildExtensionCollector(
+export function newExtensionCollectorOn(
   options: ExtensionCollectorOptions,
   healthErrorCodes?: ReadonlySet<string>,
 ): Collector {

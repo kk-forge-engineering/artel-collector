@@ -1,5 +1,5 @@
 import { toHealthCollector, healthEndpoint, type HealthCollector } from "./health.js";
-import { newCollectorNotingDays } from "./systemCollector.js";
+import { newCollector, newCollectorNotingDays } from "./systemCollector.js";
 import {
   Mode,
   type Collector,
@@ -47,7 +47,9 @@ export function newDesktopCollector<M extends Mode>(
   options: DesktopCollectorOptions & { mode: M },
 ): Collector<M>;
 export function newDesktopCollector(options: DesktopCollectorOptions): Collector {
-  return buildDesktopCollector(options);
+  const collector = newCollector(withWebviewDefaults(options));
+  startInWindow(collector);
+  return collector;
 }
 
 /**
@@ -63,41 +65,38 @@ export function newDesktopHealthCollector({
   errorCodes = [],
   onError,
 }: DesktopHealthOptions): HealthCollector {
-  return toHealthCollector(
-    buildDesktopCollector(
-      {
-        key,
-        endpoint: healthEndpoint(origin),
-        mode: Mode.Anonymous,
-        platform,
-        version,
-        uiLanguage,
-        onError,
-      },
-      new Set(errorCodes),
-    ),
+  const collector = newCollectorNotingDays(
+    withWebviewDefaults({
+      key,
+      endpoint: healthEndpoint(origin),
+      mode: Mode.Anonymous,
+      platform,
+      version,
+      uiLanguage,
+      onError,
+    }),
+    () => undefined,
+    new Set(errorCodes),
   );
+  startInWindow(collector);
+  return toHealthCollector(collector);
 }
 
-/** Builds the collector for a desktop window; the health constructor passes the allowed error codes. */
-function buildDesktopCollector(
-  options: DesktopCollectorOptions,
-  healthErrorCodes?: ReadonlySet<string>,
-): Collector {
-  const collector = newCollectorNotingDays(
-    {
-      ...options,
-      storage: options.storage ?? newLocalStorageAdapter(),
-      lock: options.lock ?? newWebLock(),
-      browserLanguage: options.browserLanguage ?? navigator.language,
-    },
-    () => undefined,
-    healthErrorCodes,
-  );
+/** Returns the options with the webview's storage, lock and language where the app gives none. */
+function withWebviewDefaults(options: DesktopCollectorOptions) {
+  return {
+    ...options,
+    storage: options.storage ?? newLocalStorageAdapter(),
+    lock: options.lock ?? newWebLock(),
+    browserLanguage: options.browserLanguage ?? navigator.language,
+  };
+}
+
+/** Marks the install and the version, and sends what is queued each time the window turns hidden. */
+function startInWindow(collector: Collector): void {
   // A desktop app has no install event, so each start marks the install and the version. Both send once under the
   // lock, so every window may build a collector. The collector runs its calls in this order.
   void collector.installed();
   void collector.updated();
   flushWhenHidden(collector);
-  return collector;
 }
