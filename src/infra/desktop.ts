@@ -1,4 +1,9 @@
-import { toHealthCollector, healthEndpoint, type HealthCollector } from "./health.js";
+import {
+  toHealthCollector,
+  healthEndpoint,
+  type CommonHealthOptions,
+  type HealthCollector,
+} from "./health.js";
 import { newCollector, systemHost } from "./systemCollector.js";
 import { newCoreCollector } from "../shared/collector.js";
 import {
@@ -28,14 +33,9 @@ export type DesktopCollectorOptions = Omit<CommonOptions, "storage"> & {
 } & Delivery &
   ModeOptions;
 
-export interface DesktopHealthOptions {
-  key: string;
-  origin: string;
+export interface DesktopHealthOptions extends CommonHealthOptions {
   platform: DesktopCollectorOptions["platform"];
   version: string;
-  uiLanguage?: string;
-  errorCodes?: readonly string[];
-  onError?: (error: Error) => void;
 }
 
 /**

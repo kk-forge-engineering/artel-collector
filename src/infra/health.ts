@@ -1,6 +1,18 @@
 import { CollectionState, type Collector, type Mode } from "../shared/collectorTypes.js";
 import { OPERATION, type HealthOperation } from "../shared/health.js";
 
+/** The options that the health collectors of an extension and of a desktop app share. */
+export interface CommonHealthOptions {
+  key: string;
+  /** The intake's origin, such as `https://intake.example.com`, without a path. */
+  origin: string;
+  /** The language of the product's interface, such as `de` or `pt-BR`. */
+  uiLanguage?: string;
+  /** Every error code the product reports. An operation with another code is not sent and goes to `onError`. */
+  errorCodes?: readonly string[];
+  onError?: (error: Error) => void;
+}
+
 export interface HealthCollector {
   record(operation: HealthOperation): Promise<void>;
   flush(): Promise<void>;

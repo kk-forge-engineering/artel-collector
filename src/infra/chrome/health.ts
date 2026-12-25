@@ -1,19 +1,21 @@
 import { Mode } from "../../shared/collectorTypes.js";
 import { isHealthOperation, OPERATION, type HealthOperation } from "../../shared/health.js";
-import { toHealthCollector, healthEndpoint, type HealthCollector } from "../health.js";
+import {
+  toHealthCollector,
+  healthEndpoint,
+  type CommonHealthOptions,
+  type HealthCollector,
+} from "../health.js";
 import { forwardTrack, newExtensionCollectorOn } from "./extension.js";
 
 export type { HealthOperation } from "../../shared/health.js";
 export type { HealthCollector } from "../health.js";
 
-export interface HealthOptions {
-  key: string;
-  origin: string;
+export interface HealthOptions extends CommonHealthOptions {
+  /** The manifest's version by default. */
   version?: string;
-  uiLanguage?: string;
-  errorCodes?: readonly string[];
+  /** The HTTPS address of the page Chrome opens after the extension is removed, without a query or a fragment. */
   uninstallPage?: string;
-  onError?: (error: Error) => void;
 }
 
 export interface HealthContentScriptCollector {

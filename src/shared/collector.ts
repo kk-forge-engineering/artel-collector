@@ -56,22 +56,26 @@ export interface Host {
   newTransport: (endpoint: string) => Transport;
 }
 
-/**
- * Returns a collector that throws as `newCollector` in `src/infra/systemCollector.ts` describes. It calls `onNewDay`
- * inside its lock each time it queues the first event of use of a local day, which adds the day to the active days. It
- * ignores `options.clock`, so the caller puts that clock into `host`. `health` needs the mode anonymous.
- */
+interface CoreCollectorOptions {
+  host: Host;
+  /** The product's options. The core ignores their `clock`, so the caller puts that clock into `host`. */
+  options: CollectorOptions;
+  /**
+   * Runs inside the lock each time the collector queues the first event of use of a local day, which adds the day to
+   * the active days.
+   */
+  onNewDay?: () => void;
+  /** Turns the collector into one for app health, in the mode anonymous. It refuses an error code outside the list. */
+  health?: { errorCodes: readonly string[] } | undefined;
+}
+
+/** Returns a collector that throws as `newCollector` in `src/infra/systemCollector.ts` describes. */
 export function newCoreCollector({
   host,
   options,
   onNewDay,
   health,
-}: {
-  host: Host;
-  options: CollectorOptions;
-  onNewDay?: () => void;
-  health?: { errorCodes: readonly string[] } | undefined;
-}): Collector {
+}: CoreCollectorOptions): Collector {
   const product = checkedBuild(options);
   const healthErrorCodes = new Set(health?.errorCodes);
   const { mode } = options;
