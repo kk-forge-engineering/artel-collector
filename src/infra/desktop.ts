@@ -1,4 +1,4 @@
-import { healthCollectorOver, healthEndpoint, type HealthCollector } from "./health.js";
+import { toHealthCollector, healthEndpoint, type HealthCollector } from "./health.js";
 import { newCollectorNotingDays } from "./systemCollector.js";
 import {
   Mode,
@@ -63,7 +63,7 @@ export function newDesktopHealthCollector({
   errorCodes = [],
   onError,
 }: DesktopHealthOptions): HealthCollector {
-  return healthCollectorOver(
+  return toHealthCollector(
     newDesktopCollectorOn(
       {
         key,

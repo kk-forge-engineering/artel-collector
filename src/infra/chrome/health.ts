@@ -1,6 +1,6 @@
 import { Mode } from "../../shared/collectorTypes.js";
 import { isHealthOperation, OPERATION, type HealthOperation } from "../../shared/health.js";
-import { healthCollectorOver, healthEndpoint, type HealthCollector } from "../health.js";
+import { toHealthCollector, healthEndpoint, type HealthCollector } from "../health.js";
 import { forwardTrack, newExtensionCollectorOn } from "./extension.js";
 
 export type { HealthOperation } from "../../shared/health.js";
@@ -42,7 +42,7 @@ export function newHealthCollector({
     },
     new Set(errorCodes),
   );
-  return healthCollectorOver(collector);
+  return toHealthCollector(collector);
 }
 
 /** Hands an operation to the worker without reading extension storage or making a request. */

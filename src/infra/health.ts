@@ -8,8 +8,8 @@ export interface HealthCollector {
   setEnabled(enabled: boolean): Promise<void>;
 }
 
-/** Returns the app health methods over a collector that was built with the product's error codes. */
-export function healthCollectorOver(collector: Collector<typeof Mode.Anonymous>): HealthCollector {
+/** Narrows a collector to the app health methods. */
+export function toHealthCollector(collector: Collector<typeof Mode.Anonymous>): HealthCollector {
   return {
     record: (operation) => collector.track(OPERATION, operation),
     flush: () => collector.flush(),
