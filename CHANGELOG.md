@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0
+
+- `newDesktopHealthCollector` from `@kk-forge/artel-collector/infra` sends app health reports from a desktop app whose Artel channel is in health mode. Keep the channel key when a channel changes to health, so the stored reporting preference carries over. Nothing changes for extensions.
+
 ## 0.10.0
 
 - `@kk-forge/artel-collector/health-setting` gives the label, the text and the link of the app health switch in 52 languages. The link opens the `#app-health` section of the product's privacy policy. An extension drops its own copies of these texts.

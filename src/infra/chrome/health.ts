@@ -1,27 +1,25 @@
-import { CollectionState, Mode } from "../../shared/collectorTypes.js";
+import { Mode } from "../../shared/collectorTypes.js";
 import { isHealthOperation, OPERATION, type HealthOperation } from "../../shared/health.js";
+import {
+  toHealthCollector,
+  healthEndpoint,
+  type CommonHealthOptions,
+  type HealthCollector,
+} from "../health.js";
 import { forwardTrack, newExtensionCollectorOn } from "./extension.js";
 
 export type { HealthOperation } from "../../shared/health.js";
+export type { HealthCollector } from "../health.js";
 
-export interface HealthOptions {
-  key: string;
-  origin: string;
+export interface HealthOptions extends CommonHealthOptions {
+  /** The manifest's version by default. */
   version?: string;
-  uiLanguage?: string;
-  errorCodes?: readonly string[];
+  /** The HTTPS address of the page Chrome opens after the extension is removed, without a query or a fragment. */
   uninstallPage?: string;
-  onError?: (error: Error) => void;
 }
 
 export interface HealthContentScriptCollector {
   record(operation: HealthOperation): Promise<void>;
-}
-
-export interface HealthCollector extends HealthContentScriptCollector {
-  flush(): Promise<void>;
-  isEnabled(): Promise<boolean>;
-  setEnabled(enabled: boolean): Promise<void>;
 }
 
 /** Builds the collector in a trusted extension page or at the top level of the service worker. */
@@ -44,15 +42,9 @@ export function newHealthCollector({
       uninstallPage: feedbackPage(uninstallPage),
       onError,
     },
-    new Set(errorCodes),
+    { errorCodes },
   );
-  return {
-    record: (operation) => collector.track(OPERATION, operation),
-    flush: () => collector.flush(),
-    isEnabled: async () => (await collector.getState()) !== CollectionState.OptedOut,
-    setEnabled: (enabled) =>
-      collector.setState(enabled ? CollectionState.Anonymous : CollectionState.OptedOut),
-  };
+  return toHealthCollector(collector);
 }
 
 /** Hands an operation to the worker without reading extension storage or making a request. */
@@ -68,14 +60,6 @@ export function newHealthContentScriptCollector(): HealthContentScriptCollector 
       }
     },
   };
-}
-
-function healthEndpoint(origin: string): string {
-  const url = new URL(origin);
-  if (url.href !== url.origin + "/") {
-    throw new TypeError("artel: health origin must be an origin without a path or credentials");
-  }
-  return new URL("/v1/public/health", url).href;
 }
 
 function feedbackPage(page: string | undefined): string | undefined {

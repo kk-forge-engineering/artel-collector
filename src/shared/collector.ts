@@ -56,24 +56,31 @@ export interface Host {
   newTransport: (endpoint: string) => Transport;
 }
 
-/**
- * Returns a collector that throws as `newCollector` in `src/infra/systemCollector.ts` describes. It calls `onNewDay`
- * inside its lock each time it queues the first event of use of a local day, which adds the day to the active days. It ignores
- * `options.clock`, so the caller puts that clock into `host`.
- */
-export function newCollectorOn({
+interface CoreCollectorOptions {
+  host: Host;
+  /** The product's options. The core ignores their `clock`, so the caller puts that clock into `host`. */
+  options: CollectorOptions;
+  /**
+   * Runs inside the lock each time the collector queues the first event of use of a local day, which adds the day to
+   * the active days.
+   */
+  onNewDay?: () => void;
+  /**
+   * Makes the collector send only app health reports, with error codes from this list. The caller passes the mode
+   * anonymous.
+   */
+  health?: { errorCodes: readonly string[] } | undefined;
+}
+
+/** Returns a collector that throws as `newCollector` in `src/infra/systemCollector.ts` describes. */
+export function newCoreCollector({
   host,
   options,
   onNewDay,
-  healthErrorCodes,
-}: {
-  host: Host;
-  options: CollectorOptions;
-  onNewDay: () => void;
-  healthErrorCodes?: ReadonlySet<string> | undefined;
-}): Collector {
-  const health = healthErrorCodes !== undefined;
+  health,
+}: CoreCollectorOptions): Collector {
   const product = checkedBuild(options);
+  const healthErrorCodes = new Set(health?.errorCodes);
   const { mode } = options;
   const { clock, random } = host;
   const transports = transportsOf(options, host.newTransport);
@@ -246,7 +253,11 @@ export function newCollectorOn({
     if (fieldsIn(state).idKind === undefined) {
       await install.endSession();
     }
-    await giveBack(await outbox.discardIncompatible(healthErrorCodes));
+    await giveBack(
+      await outbox.discardIncompatible(
+        health && { key: options.key, platform: product.platform, errorCodes: healthErrorCodes },
+      ),
+    );
     if (isUntaken || (fieldsIn(state).idKind === undefined && isUsableId(await install.lastId()))) {
       if (health) {
         await install.dropInstallId();
@@ -356,7 +367,7 @@ export function newCollectorOn({
     }
     view?.recorded();
     if (isNewDay) {
-      onNewDay();
+      onNewDay?.();
     }
     // The queue holds the event by now, so a failure here keeps its marks.
     await giveBack(dropped);

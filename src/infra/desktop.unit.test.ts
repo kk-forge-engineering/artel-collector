@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { newDesktopCollector, type DesktopCollectorOptions } from "./desktop.js";
+import {
+  newDesktopCollector,
+  newDesktopHealthCollector,
+  type DesktopCollectorOptions,
+} from "./desktop.js";
 import { newMemoryStorage } from "../shared/exports.js";
 import { FakeClock } from "#tests/fakeClock.js";
 import { FakeFetch } from "#tests/fakeFetch.js";
@@ -167,5 +171,116 @@ describe("newDesktopCollector", () => {
     expect(() =>
       newDesktopCollector({ ...OPTIONS, mode: "anonymous", storage: newMemoryStorage() }),
     ).toThrow(TypeError);
+  });
+});
+
+describe("newDesktopHealthCollector", () => {
+  const HEALTH_OPTIONS = {
+    key: DESKTOP_KEY,
+    version: VERSION,
+    origin: "https://intake.example.com",
+    platform: "macos",
+    uiLanguage: "fr-CA",
+    errorCodes: ["upload_failed"],
+  } as const;
+  const operation = { feature: "upload", entry: "editor", outcome: "ok", duration_ms: 42 } as const;
+
+  it("sends installed and an operation to health with only the fields that health takes", async () => {
+    const { fetch } = stubWebview();
+    const health = newDesktopHealthCollector(HEALTH_OPTIONS);
+
+    await health.record(operation);
+    await health.flush();
+
+    expect(fetch.eventNames).toEqual(["installed", "operation"]);
+    expect(fetch.events[1]).toMatchObject({ params: operation });
+    for (const { url, envelope } of fetch.requests) {
+      expect(url).toBe("https://intake.example.com/v1/public/health");
+      expect(envelope).toMatchObject({
+        key: DESKTOP_KEY,
+        platform: "macos",
+        version: VERSION,
+        ui_language: "fr",
+      });
+      expect(Object.keys(envelope).sort()).toEqual([
+        "batch",
+        "events",
+        "key",
+        "platform",
+        "ui_language",
+        "version",
+      ]);
+    }
+  });
+
+  it("sends what is queued when the window turns hidden", async () => {
+    const { fetch } = stubWebview();
+    const { document } = stubListenedPage();
+    const health = newDesktopHealthCollector(HEALTH_OPTIONS);
+    await health.flush();
+
+    await health.record(operation);
+    expect(fetch.eventNames).toEqual(["installed"]);
+    document.hide();
+
+    await vi.waitFor(() => expect(fetch.eventNames).toEqual(["installed", "operation"]));
+  });
+
+  it("sends nothing once it is switched off, and stays off after a restart", async () => {
+    const { fetch } = stubWebview();
+    const health = newDesktopHealthCollector(HEALTH_OPTIONS);
+    await health.flush();
+    const sentBefore = fetch.requests.length;
+
+    await health.setEnabled(false);
+    const restarted = newDesktopHealthCollector(HEALTH_OPTIONS);
+    await restarted.record(operation);
+    await restarted.flush();
+
+    expect(await restarted.isEnabled()).toBe(false);
+    expect(fetch.requests).toHaveLength(sentBefore);
+  });
+
+  it("sends at the next start what a closed window left in the queue, for its own platform only", async () => {
+    const { items, fetch } = stubWebview();
+    const { key, version } = HEALTH_OPTIONS;
+    const storedEnvelope = (qid: string, platform: string) => ({
+      qid,
+      envelope: {
+        key,
+        platform,
+        version,
+        events: [
+          { name: "operation", day: new Date().toLocaleDateString("sv"), params: operation },
+        ],
+      },
+    });
+    items.set(
+      `artel.${key}.queue`,
+      JSON.stringify([
+        storedEnvelope("0123456789abcdef", "macos"),
+        storedEnvelope("fedcba9876543210", "extension"),
+      ]),
+    );
+
+    await newDesktopHealthCollector(HEALTH_OPTIONS).flush();
+
+    expect(fetch.eventNames.filter((name) => name === "operation")).toHaveLength(1);
+    expect(fetch.requests.map(({ envelope }) => envelope.platform)).not.toContain("extension");
+  });
+
+  it("refuses an error code that the product did not list", async () => {
+    const { fetch } = stubWebview();
+    const errors: string[] = [];
+    const health = newDesktopHealthCollector({
+      ...HEALTH_OPTIONS,
+      onError: (error) => errors.push(error.message),
+    });
+
+    await health.record({ ...operation, outcome: "error", error_code: "other_failed" });
+    await health.flush();
+
+    expect(fetch.eventNames).toEqual(["installed"]);
+    expect(errors).toEqual(["artel: expected a health operation with a result"]);
   });
 });

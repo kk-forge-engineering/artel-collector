@@ -1,10 +1,17 @@
-import { newCollector } from "./systemCollector.js";
-import type {
-  Collector,
-  CommonOptions,
-  Delivery,
+import {
+  toHealthCollector,
+  healthEndpoint,
+  type CommonHealthOptions,
+  type HealthCollector,
+} from "./health.js";
+import { newCollector, systemHost } from "./systemCollector.js";
+import { newCoreCollector } from "../shared/collector.js";
+import {
   Mode,
-  ModeOptions,
+  type Collector,
+  type CommonOptions,
+  type Delivery,
+  type ModeOptions,
 } from "../shared/collectorTypes.js";
 import type { Platform } from "../shared/envelope.js";
 import type { StorageAdapter } from "../shared/storage.js";
@@ -26,6 +33,11 @@ export type DesktopCollectorOptions = Omit<CommonOptions, "storage"> & {
 } & Delivery &
   ModeOptions;
 
+export interface DesktopHealthOptions extends CommonHealthOptions {
+  platform: DesktopCollectorOptions["platform"];
+  version: string;
+}
+
 /**
  * Returns a collector for a window of a desktop app, such as a Tauri webview. Its windows share the webview's
  * `localStorage` and Web Locks, so they keep one queue and one state. It sends the user's language from
@@ -36,16 +48,54 @@ export function newDesktopCollector<M extends Mode>(
   options: DesktopCollectorOptions & { mode: M },
 ): Collector<M>;
 export function newDesktopCollector(options: DesktopCollectorOptions): Collector {
-  const collector = newCollector({
+  const collector = newCollector(withWebviewDefaults(options));
+  startInWindow(collector);
+  return collector;
+}
+
+/**
+ * Returns the app health collector for a window of a desktop app. The app's Artel channel is in health mode. It sends
+ * `installed` and `updated` itself when they are due, so every window may build one.
+ */
+export function newDesktopHealthCollector({
+  key,
+  origin,
+  platform,
+  version,
+  uiLanguage,
+  errorCodes = [],
+  onError,
+}: DesktopHealthOptions): HealthCollector {
+  const collector = newCoreCollector({
+    host: systemHost(),
+    options: withWebviewDefaults({
+      key,
+      endpoint: healthEndpoint(origin),
+      mode: Mode.Anonymous,
+      platform,
+      version,
+      uiLanguage,
+      onError,
+    }),
+    health: { errorCodes },
+  });
+  startInWindow(collector);
+  return toHealthCollector(collector);
+}
+
+function withWebviewDefaults(options: DesktopCollectorOptions) {
+  return {
     ...options,
     storage: options.storage ?? newLocalStorageAdapter(),
     lock: options.lock ?? newWebLock(),
     browserLanguage: options.browserLanguage ?? navigator.language,
-  });
+  };
+}
+
+function startInWindow(collector: Collector): void {
   // A desktop app has no install event, so each start marks the install and the version. Both send once under the
   // lock, so every window may build a collector. The collector runs its calls in this order.
   void collector.installed();
   void collector.updated();
   flushWhenHidden(collector);
-  return collector;
 }

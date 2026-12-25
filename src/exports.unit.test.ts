@@ -54,6 +54,7 @@ describe("the public API", () => {
       new Set([
         "newCollector",
         "newDesktopCollector",
+        "newDesktopHealthCollector",
         "newHttpTransport",
         "newLocalStorageAdapter",
         "newWebCollector",
