@@ -90,7 +90,7 @@ export function newExtensionCollectorOn(
   // no event before `refreshUninstallPage` is set below.
   let refreshUninstallPage: (() => Promise<void>) | undefined;
   const onNewDay = (): void => void refreshUninstallPage?.();
-  const built = newCoreCollector({
+  const collector = newCoreCollector({
     host: systemHost(options.clock),
     options:
       options.mode === Mode.Anonymous
@@ -103,22 +103,22 @@ export function newExtensionCollectorOn(
     onNewDay,
     health,
   });
-  const { collector, refresh } = isHealth
-    ? { collector: built, refresh: undefined }
-    : withUninstallPage(built, options.uninstallPage, options.onError);
+  const { collector: collectorWithUninstallPage, refresh } = isHealth
+    ? { collector, refresh: undefined }
+    : withUninstallPage(collector, options.uninstallPage, options.onError);
   refreshUninstallPage = refresh;
   if (isWorker) {
     if (isHealth) {
       void setHealthUninstallPage(options.uninstallPage, options.onError);
     }
-    listenAsWorker(collector, {
+    listenAsWorker(collectorWithUninstallPage, {
       queueKey: `artel.${options.key}.${QUEUE_KEY}`,
       sendDelayMs: sendDelayMsOf(options),
       clock: options.clock ?? systemClock,
       onError: options.onError,
     });
   }
-  return collector;
+  return collectorWithUninstallPage;
 }
 
 /**
