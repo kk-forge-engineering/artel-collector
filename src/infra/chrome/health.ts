@@ -40,7 +40,7 @@ export function newHealthCollector({
       uninstallPage: feedbackPage(uninstallPage),
       onError,
     },
-    { errorCodes: new Set(errorCodes) },
+    { errorCodes },
   );
   return toHealthCollector(collector);
 }

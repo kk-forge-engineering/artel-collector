@@ -58,9 +58,8 @@ export interface Host {
 
 /**
  * Returns a collector that throws as `newCollector` in `src/infra/systemCollector.ts` describes. It calls `onNewDay`
- * inside its lock each time it queues the first event of use of a local day, which adds the day to the active days. With
- * `health` it sends only app health reports, whose error codes `health` lists. It ignores `options.clock`, so the caller
- * puts that clock into `host`.
+ * inside its lock each time it queues the first event of use of a local day, which adds the day to the active days. It
+ * ignores `options.clock`, so the caller puts that clock into `host`. `health` needs the mode anonymous.
  */
 export function newCoreCollector({
   host,
@@ -71,9 +70,10 @@ export function newCoreCollector({
   host: Host;
   options: CollectorOptions;
   onNewDay?: () => void;
-  health?: { errorCodes: ReadonlySet<string> } | undefined;
+  health?: { errorCodes: readonly string[] } | undefined;
 }): Collector {
   const product = checkedBuild(options);
+  const healthErrorCodes = new Set(health?.errorCodes);
   const { mode } = options;
   const { clock, random } = host;
   const transports = transportsOf(options, host.newTransport);
@@ -248,7 +248,7 @@ export function newCoreCollector({
     }
     await giveBack(
       await outbox.discardIncompatible(
-        health && { platform: product.platform, errorCodes: health.errorCodes },
+        health && { platform: product.platform, errorCodes: healthErrorCodes },
       ),
     );
     if (isUntaken || (fieldsIn(state).idKind === undefined && isUsableId(await install.lastId()))) {
@@ -408,7 +408,7 @@ export function newCoreCollector({
       if (event === undefined) {
         return;
       }
-      if (health && (name !== OPERATION || !isHealthOperation(event.params, health.errorCodes))) {
+      if (health && (name !== OPERATION || !isHealthOperation(event.params, healthErrorCodes))) {
         reportError(new TypeError("artel: expected a health operation with a result"));
         return;
       }

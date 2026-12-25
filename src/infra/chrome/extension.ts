@@ -71,7 +71,7 @@ export function newExtensionCollector(options: ExtensionCollectorOptions): Colle
 
 export function newExtensionCollectorOn(
   options: ExtensionCollectorOptions,
-  health?: { errorCodes: ReadonlySet<string> },
+  health?: { errorCodes: readonly string[] },
 ): Collector {
   const isWorker = isServiceWorker();
   const isHealth = health !== undefined;

@@ -14,7 +14,6 @@ export function newCollector(options: CollectorOptions): Collector {
   return newCoreCollector({ host: systemHost(options.clock), options });
 }
 
-/** Returns the system's clock, or the product's own, with the system's random bytes and transport. */
 export function systemHost(clock: Clock = systemClock): Host {
   // The transport's timeout runs on the system clock even when the product passes its own.
   return { clock, random: systemRandom, newTransport: newHttpTransport };

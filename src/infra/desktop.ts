@@ -77,13 +77,12 @@ export function newDesktopHealthCollector({
       uiLanguage,
       onError,
     }),
-    health: { errorCodes: new Set(errorCodes) },
+    health: { errorCodes },
   });
   startInWindow(collector);
   return toHealthCollector(collector);
 }
 
-/** Returns the options with the webview's storage, lock and language where the app gives none. */
 function withWebviewDefaults(options: DesktopCollectorOptions) {
   return {
     ...options,
@@ -93,7 +92,6 @@ function withWebviewDefaults(options: DesktopCollectorOptions) {
   };
 }
 
-/** Marks the install and the version, and sends what is queued each time the window turns hidden. */
 function startInWindow(collector: Collector): void {
   // A desktop app has no install event, so each start marks the install and the version. Both send once under the
   // lock, so every window may build a collector. The collector runs its calls in this order.
