@@ -1,7 +1,7 @@
 import { Mode } from "../../shared/collectorTypes.js";
 import { isHealthOperation, OPERATION, type HealthOperation } from "../../shared/health.js";
 import { toHealthCollector, healthEndpoint, type HealthCollector } from "../health.js";
-import { forwardTrack, newExtensionCollectorOn } from "./extension.js";
+import { forwardTrack, buildExtensionCollector } from "./extension.js";
 
 export type { HealthOperation } from "../../shared/health.js";
 export type { HealthCollector } from "../health.js";
@@ -30,7 +30,7 @@ export function newHealthCollector({
   uninstallPage,
   onError,
 }: HealthOptions): HealthCollector {
-  const collector = newExtensionCollectorOn(
+  const collector = buildExtensionCollector(
     {
       key,
       endpoint: healthEndpoint(origin),

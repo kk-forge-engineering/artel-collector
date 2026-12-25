@@ -231,7 +231,7 @@ describe("newDesktopHealthCollector", () => {
   it("sends at the next start what a closed window left in the queue, for its own platform only", async () => {
     const { items, fetch } = stubWebview();
     const { key, version } = HEALTH_OPTIONS;
-    const left = (qid: string, platform: string) => ({
+    const storedEnvelope = (qid: string, platform: string) => ({
       qid,
       envelope: {
         key,
@@ -244,7 +244,10 @@ describe("newDesktopHealthCollector", () => {
     });
     items.set(
       `artel.${key}.queue`,
-      JSON.stringify([left("0123456789abcdef", "macos"), left("fedcba9876543210", "extension")]),
+      JSON.stringify([
+        storedEnvelope("0123456789abcdef", "macos"),
+        storedEnvelope("fedcba9876543210", "extension"),
+      ]),
     );
 
     await newDesktopHealthCollector(HEALTH_OPTIONS).flush();

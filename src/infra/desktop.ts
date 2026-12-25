@@ -47,7 +47,7 @@ export function newDesktopCollector<M extends Mode>(
   options: DesktopCollectorOptions & { mode: M },
 ): Collector<M>;
 export function newDesktopCollector(options: DesktopCollectorOptions): Collector {
-  return newDesktopCollectorOn(options);
+  return buildDesktopCollector(options);
 }
 
 /**
@@ -64,7 +64,7 @@ export function newDesktopHealthCollector({
   onError,
 }: DesktopHealthOptions): HealthCollector {
   return toHealthCollector(
-    newDesktopCollectorOn(
+    buildDesktopCollector(
       {
         key,
         endpoint: healthEndpoint(origin),
@@ -79,7 +79,8 @@ export function newDesktopHealthCollector({
   );
 }
 
-function newDesktopCollectorOn(
+/** Builds the collector for a desktop window; the health constructor passes the allowed error codes. */
+function buildDesktopCollector(
   options: DesktopCollectorOptions,
   healthErrorCodes?: ReadonlySet<string>,
 ): Collector {
