@@ -6,9 +6,12 @@ export interface CommonHealthOptions {
   key: string;
   /** The intake's origin, such as `https://intake.example.com`, without a path. */
   origin: string;
-  /** The language of the product's interface, such as `de` or `pt-BR`. */
+  /** The language of the product's interface, such as `pt-BR`, of which only `pt` is sent. */
   uiLanguage?: string;
-  /** Every error code the product reports. An operation with another code is not sent and goes to `onError`. */
+  /**
+   * Every error code the product reports, the same list in every window or page. An operation with any other code is
+   * not sent, so without a list no failed operation is.
+   */
   errorCodes?: readonly string[];
   onError?: (error: Error) => void;
 }

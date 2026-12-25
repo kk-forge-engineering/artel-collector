@@ -369,7 +369,7 @@ void analytics.track("link_shared", { target: "clipboard" });
 `@kk-forge/artel-collector/infra` exports the code for a window of a desktop app, such as a Tauri webview.
 
 - `newDesktopCollector(options)` makes a collector for a desktop window, as in "Usage". It takes `platform` as `'macos'`, `'windows'` or `'linux'`, the platforms a `desktop` channel takes. Its windows share the webview's `localStorage` through `newLocalStorageAdapter()` and its Web Locks through `newWebLock()`, so they keep one queue and one state. It sends `installed` and `updated` when it is built, each only when due, so every window may build one. It sends what is queued when the window turns hidden. Events of the last seconds before the app closes go at its next launch, as "Sending" describes. It names no browser and sends no page.
-- `newDesktopHealthCollector({ key, origin, platform, version, uiLanguage, errorCodes, onError })` makes the app health collector for a desktop window whose Artel channel is in health mode. It has the methods and sends the fields that "App health for extensions" describes, with the desktop `platform`. Storage, lock, `installed` and `updated` work as in `newDesktopCollector`. Use one of the two constructors in an app, not both.
+- `newDesktopHealthCollector({ key, origin, platform, version, uiLanguage, errorCodes, onError })` makes the app health collector for a desktop window whose Artel channel is in health mode. It has the methods and sends the fields that "App health for extensions" describes, with the desktop `platform`. Storage, lock, `installed`, `updated` and the send when the window turns hidden work as in `newDesktopCollector`. Use one of the two constructors in an app, not both.
 
 ## What is sent
 

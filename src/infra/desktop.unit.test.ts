@@ -213,6 +213,19 @@ describe("newDesktopHealthCollector", () => {
     }
   });
 
+  it("sends what is queued when the window turns hidden", async () => {
+    const { fetch } = stubWebview();
+    const { document } = stubListenedPage();
+    const health = newDesktopHealthCollector(HEALTH_OPTIONS);
+    await health.flush();
+
+    await health.record(operation);
+    expect(fetch.eventNames).toEqual(["installed"]);
+    document.hide();
+
+    await vi.waitFor(() => expect(fetch.eventNames).toEqual(["installed", "operation"]));
+  });
+
   it("sends nothing once it is switched off, and stays off after a restart", async () => {
     const { fetch } = stubWebview();
     const health = newDesktopHealthCollector(HEALTH_OPTIONS);

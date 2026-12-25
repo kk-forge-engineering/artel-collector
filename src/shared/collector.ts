@@ -65,7 +65,10 @@ interface CoreCollectorOptions {
    * the active days.
    */
   onNewDay?: () => void;
-  /** Turns the collector into one for app health, in the mode anonymous. It refuses an error code outside the list. */
+  /**
+   * Makes the collector send only app health reports, with error codes from this list. The caller passes the mode
+   * anonymous.
+   */
   health?: { errorCodes: readonly string[] } | undefined;
 }
 
@@ -252,7 +255,7 @@ export function newCoreCollector({
     }
     await giveBack(
       await outbox.discardIncompatible(
-        health && { platform: product.platform, errorCodes: healthErrorCodes },
+        health && { key: options.key, platform: product.platform, errorCodes: healthErrorCodes },
       ),
     );
     if (isUntaken || (fieldsIn(state).idKind === undefined && isUsableId(await install.lastId()))) {

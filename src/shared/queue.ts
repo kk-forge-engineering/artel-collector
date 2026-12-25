@@ -66,6 +66,13 @@ export interface LeaseTerms {
   until: number;
 }
 
+/** What a stored envelope must match for a health collector to send it. */
+export interface HealthChannel {
+  key: string;
+  platform: Platform;
+  errorCodes: ReadonlySet<string>;
+}
+
 /**
  * Keeps envelopes and forget requests in storage until the intake takes them, so a host that stops, such as an idle
  * extension service worker, loses none. A method that drops envelopes resolves to those whose marks may go back: the
@@ -106,11 +113,7 @@ interface Queue {
   /** Drops the envelopes that name a user or wait to, as when the user stops being identified. */
   removeIdentified(): Promise<QueuedEnvelope[]>;
   removeAllButOptOuts(): Promise<QueuedEnvelope[]>;
-  discardIncompatible(health?: {
-    key: string;
-    platform: Platform;
-    errorCodes: ReadonlySet<string>;
-  }): Promise<QueuedEnvelope[]>;
+  discardIncompatible(health?: HealthChannel): Promise<QueuedEnvelope[]>;
   /** Stores the id of a forget request, unless it is stored already. */
   addForget(id: string): Promise<void>;
   /** Resolves to the ids of the stored forget requests, oldest first. */
@@ -424,11 +427,7 @@ function isQueuedEnvelope(value: unknown): value is QueuedEnvelope {
 
 function isHealthEnvelope(
   item: QueuedEnvelope,
-  {
-    key,
-    platform,
-    errorCodes,
-  }: { key: string; platform: Platform; errorCodes: ReadonlySet<string> },
+  { key, platform, errorCodes }: HealthChannel,
 ): boolean {
   const { envelope } = item;
   return (

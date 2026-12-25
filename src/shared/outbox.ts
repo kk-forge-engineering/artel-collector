@@ -1,10 +1,11 @@
 import type { Clock } from "./clock.js";
 import { daysBetween, parseDay, utcDateAt, type CalendarDate } from "./calendar.js";
-import type { Envelope, UsageEvent, Platform } from "./envelope.js";
+import type { Envelope, UsageEvent } from "./envelope.js";
 import { isTestKey, isUsableId, quoted } from "./hostInput.js";
 import type { Lock } from "./lock.js";
 import {
   newQueue,
+  type HealthChannel,
   type Identity,
   type LeaseTerms,
   type QueuedEnvelope,
@@ -66,10 +67,7 @@ interface Outbox {
   forget(id: string): Promise<QueuedEnvelope[]>;
   /** Drops the envelopes that name a user or that await an id. Resolves to those whose marks may go back. */
   discardIdentified(): Promise<QueuedEnvelope[]>;
-  discardIncompatible(health?: {
-    platform: Platform;
-    errorCodes: ReadonlySet<string>;
-  }): Promise<QueuedEnvelope[]>;
+  discardIncompatible(health?: HealthChannel): Promise<QueuedEnvelope[]>;
   /** Resolves to whether the storage holds an envelope or a forget request to send. */
   holdsRequests(): Promise<boolean>;
 }
@@ -386,8 +384,7 @@ export function newOutbox({
       return queue.removeId(id);
     },
     discardIdentified: () => queue.removeIdentified(),
-    discardIncompatible: (health) =>
-      queue.discardIncompatible(health === undefined ? undefined : { key, ...health }),
+    discardIncompatible: (health) => queue.discardIncompatible(health),
     holdsRequests: () => queue.holdsRequests(),
   };
 }
