@@ -246,7 +246,13 @@ export function newCollectorOn({
     if (fieldsIn(state).idKind === undefined) {
       await install.endSession();
     }
-    await giveBack(await outbox.discardIncompatible(healthErrorCodes));
+    await giveBack(
+      await outbox.discardIncompatible(
+        healthErrorCodes === undefined
+          ? undefined
+          : { platform: product.platform, errorCodes: healthErrorCodes },
+      ),
+    );
     if (isUntaken || (fieldsIn(state).idKind === undefined && isUsableId(await install.lastId()))) {
       if (health) {
         await install.dropInstallId();

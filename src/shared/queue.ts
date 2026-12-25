@@ -1,4 +1,10 @@
-import { LifecycleEvent, type Envelope, type IdKind, type UsageEvent } from "./envelope.js";
+import {
+  LifecycleEvent,
+  type Envelope,
+  type IdKind,
+  type Platform,
+  type UsageEvent,
+} from "./envelope.js";
 import { isLanguage, isVersion, primaryLanguage } from "./fields.js";
 import { isHealthEvent } from "./health.js";
 import { newRandomId, type Random } from "./random.js";
@@ -102,6 +108,7 @@ interface Queue {
   removeAllButOptOuts(): Promise<QueuedEnvelope[]>;
   discardIncompatible(health?: {
     key: string;
+    platform: Platform;
     errorCodes: ReadonlySet<string>;
   }): Promise<QueuedEnvelope[]>;
   /** Stores the id of a forget request, unless it is stored already. */
@@ -417,14 +424,18 @@ function isQueuedEnvelope(value: unknown): value is QueuedEnvelope {
 
 function isHealthEnvelope(
   item: QueuedEnvelope,
-  { key, errorCodes }: { key: string; errorCodes: ReadonlySet<string> },
+  {
+    key,
+    platform,
+    errorCodes,
+  }: { key: string; platform: Platform; errorCodes: ReadonlySet<string> },
 ): boolean {
   const { envelope } = item;
   return (
     item.awaitsId !== true &&
     /^[0-9a-f]{16}$/.test(item.qid) &&
     envelope.key === key &&
-    envelope.platform === "extension" &&
+    envelope.platform === platform &&
     isVersion(envelope.version) &&
     (envelope.ui_language === undefined ||
       (isLanguage(envelope.ui_language) &&
