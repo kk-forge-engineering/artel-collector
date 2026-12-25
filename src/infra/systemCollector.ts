@@ -1,5 +1,5 @@
 import type { Clock } from "../shared/clock.js";
-import { newCollectorOn } from "../shared/collector.js";
+import { newCoreCollector, type Host } from "../shared/collector.js";
 import type { Collector, CollectorOptions, Mode } from "../shared/collectorTypes.js";
 import { systemClock, systemFetch, systemRandom } from "./system.js";
 import { newFetchTransport, type Fetch, type Transport } from "../shared/transport.js";
@@ -11,25 +11,13 @@ import { newFetchTransport, type Fetch, type Transport } from "../shared/transpo
  */
 export function newCollector<M extends Mode>(options: CollectorOptions & { mode: M }): Collector<M>;
 export function newCollector(options: CollectorOptions): Collector {
-  return newCollectorNotingDays(options, () => undefined);
+  return newCoreCollector({ host: systemHost(options.clock), options });
 }
 
-/**
- * Returns a collector, as `newCollector` does, that calls `onNewDay` inside its lock each time it queues the first event
- * of use of a local day. That event adds the day to the active days.
- */
-export function newCollectorNotingDays(
-  options: CollectorOptions,
-  onNewDay: () => void,
-  healthErrorCodes?: ReadonlySet<string>,
-): Collector {
+/** Returns the system's clock, or the product's own, with the system's random bytes and transport. */
+export function systemHost(clock: Clock = systemClock): Host {
   // The transport's timeout runs on the system clock even when the product passes its own.
-  const host = {
-    clock: options.clock ?? systemClock,
-    random: systemRandom,
-    newTransport: newHttpTransport,
-  };
-  return newCollectorOn({ host, options, onNewDay, healthErrorCodes });
+  return { clock, random: systemRandom, newTransport: newHttpTransport };
 }
 
 /**

@@ -1,8 +1,8 @@
 import { detectBrowser } from "../../shared/browser.js";
 import type { Clock } from "../../shared/clock.js";
 import { systemClock } from "../system.js";
-import { sendDelayMsOf } from "../../shared/collector.js";
-import { newCollectorNotingDays } from "../systemCollector.js";
+import { newCoreCollector, sendDelayMsOf } from "../../shared/collector.js";
+import { systemHost } from "../systemCollector.js";
 import {
   CollectionState,
   Mode,
@@ -71,10 +71,10 @@ export function newExtensionCollector(options: ExtensionCollectorOptions): Colle
 
 export function newExtensionCollectorOn(
   options: ExtensionCollectorOptions,
-  healthErrorCodes?: ReadonlySet<string>,
+  health?: { errorCodes: ReadonlySet<string> },
 ): Collector {
   const isWorker = isServiceWorker();
-  const isHealth = healthErrorCodes !== undefined;
+  const isHealth = health !== undefined;
   const closed =
     isWorker || isHealth ? closeToContentScripts(options.onError) : Promise.resolve(true);
   const defaults = {
@@ -90,13 +90,19 @@ export function newExtensionCollectorOn(
   // no event before `refreshUninstallPage` is set below.
   let refreshUninstallPage: (() => Promise<void>) | undefined;
   const onNewDay = (): void => void refreshUninstallPage?.();
-  const built =
-    options.mode === Mode.Anonymous
-      ? newCollectorNotingDays({ ...options, ...defaults }, onNewDay, healthErrorCodes)
-      : newCollectorNotingDays(
-          { ...options, ...defaults, browser: options.browser ?? (() => detectBrowser(navigator)) },
-          onNewDay,
-        );
+  const built = newCoreCollector({
+    host: systemHost(options.clock),
+    options:
+      options.mode === Mode.Anonymous
+        ? { ...options, ...defaults }
+        : {
+            ...options,
+            ...defaults,
+            browser: options.browser ?? (() => detectBrowser(navigator)),
+          },
+    onNewDay,
+    health,
+  });
   const { collector, refresh } = isHealth
     ? { collector: built, refresh: undefined }
     : withUninstallPage(built, options.uninstallPage, options.onError);

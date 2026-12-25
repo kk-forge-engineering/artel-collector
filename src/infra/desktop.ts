@@ -1,5 +1,6 @@
 import { toHealthCollector, healthEndpoint, type HealthCollector } from "./health.js";
-import { newCollector, newCollectorNotingDays } from "./systemCollector.js";
+import { newCollector, systemHost } from "./systemCollector.js";
+import { newCoreCollector } from "../shared/collector.js";
 import {
   Mode,
   type Collector,
@@ -65,8 +66,9 @@ export function newDesktopHealthCollector({
   errorCodes = [],
   onError,
 }: DesktopHealthOptions): HealthCollector {
-  const collector = newCollectorNotingDays(
-    withWebviewDefaults({
+  const collector = newCoreCollector({
+    host: systemHost(),
+    options: withWebviewDefaults({
       key,
       endpoint: healthEndpoint(origin),
       mode: Mode.Anonymous,
@@ -75,9 +77,8 @@ export function newDesktopHealthCollector({
       uiLanguage,
       onError,
     }),
-    () => undefined,
-    new Set(errorCodes),
-  );
+    health: { errorCodes: new Set(errorCodes) },
+  });
   startInWindow(collector);
   return toHealthCollector(collector);
 }

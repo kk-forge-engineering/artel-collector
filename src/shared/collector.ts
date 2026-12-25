@@ -58,21 +58,21 @@ export interface Host {
 
 /**
  * Returns a collector that throws as `newCollector` in `src/infra/systemCollector.ts` describes. It calls `onNewDay`
- * inside its lock each time it queues the first event of use of a local day, which adds the day to the active days. It ignores
- * `options.clock`, so the caller puts that clock into `host`.
+ * inside its lock each time it queues the first event of use of a local day, which adds the day to the active days. With
+ * `health` it sends only app health reports, whose error codes `health` lists. It ignores `options.clock`, so the caller
+ * puts that clock into `host`.
  */
-export function newCollectorOn({
+export function newCoreCollector({
   host,
   options,
   onNewDay,
-  healthErrorCodes,
+  health,
 }: {
   host: Host;
   options: CollectorOptions;
-  onNewDay: () => void;
-  healthErrorCodes?: ReadonlySet<string> | undefined;
+  onNewDay?: () => void;
+  health?: { errorCodes: ReadonlySet<string> } | undefined;
 }): Collector {
-  const health = healthErrorCodes !== undefined;
   const product = checkedBuild(options);
   const { mode } = options;
   const { clock, random } = host;
@@ -248,9 +248,7 @@ export function newCollectorOn({
     }
     await giveBack(
       await outbox.discardIncompatible(
-        healthErrorCodes === undefined
-          ? undefined
-          : { platform: product.platform, errorCodes: healthErrorCodes },
+        health && { platform: product.platform, errorCodes: health.errorCodes },
       ),
     );
     if (isUntaken || (fieldsIn(state).idKind === undefined && isUsableId(await install.lastId()))) {
@@ -362,7 +360,7 @@ export function newCollectorOn({
     }
     view?.recorded();
     if (isNewDay) {
-      onNewDay();
+      onNewDay?.();
     }
     // The queue holds the event by now, so a failure here keeps its marks.
     await giveBack(dropped);
@@ -410,7 +408,7 @@ export function newCollectorOn({
       if (event === undefined) {
         return;
       }
-      if (health && (name !== OPERATION || !isHealthOperation(event.params, healthErrorCodes))) {
+      if (health && (name !== OPERATION || !isHealthOperation(event.params, health.errorCodes))) {
         reportError(new TypeError("artel: expected a health operation with a result"));
         return;
       }
