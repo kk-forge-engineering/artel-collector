@@ -77,8 +77,7 @@ export function newExtensionCollectorOn(
       : Promise.resolve(true);
   const defaults = {
     platform: Platform.Extension,
-    // The function reads each default only when the caller leaves the option out, so outside an extension it needs only
-    // `version`.
+    // Outside an extension, supply `version` and a custom `storage` adapter.
     version: options.version ?? chromeApi().runtime.getManifest().version,
     storage: after(closed, storage),
     lock: options.lock ?? newWebLock(),

@@ -117,7 +117,7 @@ export interface Queue {
    * that a request carried under `forgottenId`, whose events the intake deletes.
    */
   removeIdentified(forgottenId?: string): Promise<QueuedEnvelope[]>;
-  removeAllButOptOuts(): Promise<QueuedEnvelope[]>;
+  removeAllButOptOuts(key: string, platform: Platform): Promise<QueuedEnvelope[]>;
   /**
    * Drops envelopes from outside this health channel and all pending forget requests.
    */
@@ -311,7 +311,12 @@ export function newQueue({
         (item) => item.body === undefined || item.envelope.id === forgottenId,
       ),
 
-    removeAllButOptOuts: async () => unsent(await removeWhere((item) => item.isOptOut !== true)),
+    removeAllButOptOuts: async (key, platform) =>
+      unsent(
+        await removeWhere(
+          (item) => item.isOptOut !== true || !isOptOutEnvelope(item, key, platform),
+        ),
+      ),
     discardNonHealth: async (health) => {
       const hasForgets = (await readForgets()).length > 0;
       const dropped = await removeWhere((item) => !isHealthEnvelope(item, health));
@@ -450,7 +455,6 @@ export function isOptOutEnvelope(item: QueuedEnvelope, key: string, platform: Pl
     ) &&
     envelope.events.length === 1 &&
     event?.name === LifecycleEvent.OptedOut &&
-    typeof event.day === "string" &&
     Object.keys(event).length === 2
   );
 }
@@ -465,7 +469,6 @@ function isHealthEnvelope(
     Object.keys(envelope).every((name) =>
       ["key", "platform", "version", "ui_language", "events"].includes(name),
     ) &&
-    envelope.events.length > 0 &&
     envelope.events.every((event) => isHealthEvent(event, errorCodes))
   );
 }

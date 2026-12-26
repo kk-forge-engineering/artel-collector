@@ -274,7 +274,7 @@ export function newCoreCollector({
       await giveBack(await queue.removeIdentified());
     }
     if (state === CollectionState.OptedOut) {
-      await giveBack(await queue.removeAllButOptOuts());
+      await giveBack(await queue.removeAllButOptOuts(key, product.platform));
     }
   }
 
@@ -520,11 +520,14 @@ export function newCoreCollector({
         await giveBack(await queue.removeId(id));
         // The events that wait for an id after the last user are that user's, so they go with it. The next id counts
         // as another user, so the events that wait after the forget never go under it.
-        if ((await install.lastId()) === id) {
+        const isLastId = (await install.lastId()) === id;
+        if (isLastId) {
           await giveBack(await queue.removeIdentified());
-          await install.forgetLastId();
         }
         await queueForget(id);
+        if (isLastId) {
+          await install.forgetLastId();
+        }
         return true;
       }, false);
       if (hasRequest) {

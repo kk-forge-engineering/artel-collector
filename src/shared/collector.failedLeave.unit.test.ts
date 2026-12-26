@@ -332,6 +332,23 @@ describe("storage failures", () => {
     expect(harness.errors).toEqual([new Error("read failed")]);
   });
 
+  it("recovers the last id on opt-out when storing a forget failed", async () => {
+    const harness = newHarness({ getId: () => USER_ID });
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    const collector = harness.restart({ storage });
+    await collector.track("sent");
+    await collector.flush();
+
+    failing.write = storageKey("forgets");
+    await collector.forget(USER_ID);
+    expect(harness.errors).toEqual([new Error("quota")]);
+
+    failing.write = undefined;
+    await collector.setState(AnalyticsState.OptedOut);
+
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+  });
+
   it.each([USER_ID, undefined])(
     "queues no forget if removing an event with id %s fails",
     async (id) => {

@@ -52,6 +52,9 @@ describe("opted_out envelopes in the queue", () => {
     await harness.settle();
 
     expect(harness.fetch.requests).toHaveLength(1);
+
+    await harness.restart().flush();
+    expect(await harness.storage.get(QUEUE_KEY)).toBe("[]");
   });
 
   it("keeps at most two, and drops and reports the oldest when a third comes", async () => {

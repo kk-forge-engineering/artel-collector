@@ -143,7 +143,7 @@ describe("newExtensionCollector", () => {
     expect(chrome.items.size).toBeGreaterThan(0);
   });
 
-  it("builds outside an extension context with only a version, and sends no interface language", async () => {
+  it("sends no interface language outside Chrome with a version and custom storage", async () => {
     vi.stubGlobal("chrome", undefined);
     const fetch = new FakeFetch();
     vi.stubGlobal("fetch", fetch.fetch);
@@ -197,16 +197,20 @@ describe("the access level of chrome.storage.local", () => {
     expect(added).toEqual([]);
   });
 
-  it.each(["default", "custom"])(
-    "waits for Chrome before using %s storage in the worker",
-    async (kind) => {
+  it.each([
+    ["default", "accepts"],
+    ["custom", "accepts"],
+    ["custom", "rejects"],
+  ])(
+    "waits to use %s storage until Chrome %s the worker's access request",
+    async (kind, response) => {
       stubServiceWorker();
       const chrome = stubChrome();
       let setLevel: () => void = () => undefined;
       vi.spyOn(chrome.storage.local, "setAccessLevel").mockImplementation(
         () =>
-          new Promise<void>((resolve) => {
-            setLevel = resolve;
+          new Promise<void>((resolve, reject) => {
+            setLevel = response === "accepts" ? resolve : () => reject(new Error("not allowed"));
           }),
       );
       const storage = kind === "custom" ? newMemoryStorage() : undefined;
@@ -228,6 +232,7 @@ describe("the access level of chrome.storage.local", () => {
       expect(get).not.toHaveBeenCalled();
       setLevel();
       await tracked;
+      expect(get).toHaveBeenCalled();
       await collector.flush();
 
       expect(fetch.eventNames).toEqual(["a"]);
