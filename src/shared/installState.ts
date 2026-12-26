@@ -240,11 +240,7 @@ export function newInstallState({
       for (const key of [StorageKey.Session, StorageKey.SessionSeen]) {
         const stored = await storage.get(key);
         if (stored !== undefined && stored !== "") {
-          if (storage.remove === undefined) {
-            await storage.set(key, "");
-          } else {
-            await storage.remove(key);
-          }
+          await storage.set(key, "");
         }
       }
     },

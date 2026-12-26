@@ -5,7 +5,6 @@
 export interface StorageAdapter {
   get(key: string): Promise<string | undefined>;
   set(key: string, value: string): Promise<void>;
-  remove?(key: string): Promise<void>;
 }
 
 /**
@@ -18,9 +17,6 @@ export function newMemoryStorage(): StorageAdapter {
     get: async (key) => items.get(key),
     set: async (key, value) => {
       items.set(key, value);
-    },
-    remove: async (key) => {
-      items.delete(key);
     },
   };
 }
@@ -38,10 +34,5 @@ export function newChannelStorage(storage: StorageAdapter, key: string): Storage
   return {
     get: (name) => storage.get(channelStorageKey(key, name)),
     set: (name, value) => storage.set(channelStorageKey(key, name), value),
-    ...(storage.remove !== undefined && {
-      remove: async (name: string) => {
-        await storage.remove?.(channelStorageKey(key, name));
-      },
-    }),
   };
 }

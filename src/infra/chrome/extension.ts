@@ -282,12 +282,6 @@ function after(
       await wait();
       await storage.set(key, value);
     },
-    ...(storage.remove !== undefined && {
-      remove: async (key: string) => {
-        await wait();
-        await storage.remove?.(key);
-      },
-    }),
   };
 }
 
@@ -304,7 +298,6 @@ export function newChromeStorageAdapter(): StorageAdapter {
     set: async (key, value) => {
       await chromeApi().storage.local.set({ [key]: value });
     },
-    remove: (key) => chromeApi().storage.local.remove(key),
   };
 }
 
@@ -461,7 +454,6 @@ interface ChromeApi {
     local: {
       get(key: string): Promise<Record<string, unknown>>;
       set(items: Record<string, unknown>): Promise<void>;
-      remove(key: string): Promise<void>;
       /** Chrome 102 and later have `setAccessLevel`. */
       setAccessLevel?: (options: { accessLevel: string }) => Promise<void>;
     };
