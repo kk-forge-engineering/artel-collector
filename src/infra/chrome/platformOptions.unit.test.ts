@@ -238,11 +238,17 @@ describe("options only untyped code passes", () => {
     await harness.collector.track("a");
     await harness.clock.advance(9 * 60_000);
     await harness.collector.track("b");
+    await harness.clock.advance(11 * 60_000);
+    await harness.collector.track("c");
     await harness.clock.advance(0);
 
-    const [first, second] = harness.fetch.requests.map((request) => request.envelope.session);
-    expect(harness.fetch.eventNamesByRequest).toEqual([["a"], ["b"]]);
+    const [first, second, third] = harness.fetch.requests.map(
+      (request) => request.envelope.session,
+    );
+    expect(harness.fetch.eventNamesByRequest).toEqual([["a"], ["b"], ["c"]]);
     expect(first).toBeTypeOf("string");
     expect(second).toBe(first);
+    expect(third).toBeTypeOf("string");
+    expect(third).not.toBe(second);
   });
 });

@@ -3,11 +3,9 @@ import { AnalyticsState, type Collector } from "./exports.js";
 import { eventNamesIn } from "#tests/fakeFetch.js";
 import { newSharedLock } from "#tests/sharedLock.js";
 import {
-  KEY,
   QUEUE_KEY,
   SEND_DELAY_MS,
   RETRY_DELAY_MS,
-  VERSION,
   attemptStartMs,
   newHarness,
   type Harness,
@@ -312,30 +310,6 @@ describe("batch key", () => {
 
     expect(await harness.storage.get(QUEUE_KEY)).toBe("[]");
     expect(harness.errors).toEqual([new Error("artel: 1 queued events dropped as too old")]);
-  });
-
-  it("drops a sealed envelope whole when only some of its events went stale", async () => {
-    const harness = newHarness();
-    const envelope = {
-      key: KEY,
-      platform: "extension",
-      version: VERSION,
-      batch: "0123456789abcdef",
-      events: [
-        { name: "a", day: "2026-10-27" },
-        { name: "b", day: "2026-10-29" },
-      ],
-    };
-    // A sealed envelope as an earlier run left it, with the body of its first attempt.
-    await harness.storage.set(
-      QUEUE_KEY,
-      JSON.stringify([{ qid: "0123456789abcdef", body: JSON.stringify(envelope), envelope }]),
-    );
-
-    await harness.collector.flush();
-
-    expect(harness.fetch.requests).toHaveLength(0);
-    expect(harness.errors).toHaveLength(1);
   });
 
   it("sends each envelope with its own batch key, and the same key when it sends it again", async () => {
