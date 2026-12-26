@@ -214,9 +214,10 @@ export interface Collector<M extends Mode = Mode> {
    */
   flush(): Promise<void>;
   /**
-   * Drops queued events for this id. For the last id, drops waiting events and counts the next user as new.
-   * Live keys store the request before waiting for the current send. Retry `forget(id)` if cleanup fails first.
-   * The intake also deletes events for this id that arrive within a minute of deletion.
+   * Drops this id's queued events and asks the intake to delete the id's events, after this collector's request in
+   * progress. For the last id, it also drops the events that wait for an id, and the next id counts as another user.
+   * The collector stores the request until the intake answers it. The intake also deletes the user's events that arrive
+   * within a minute after the forget, such as a request from another context.
    */
   forget(id: string): Promise<void>;
   /**

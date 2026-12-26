@@ -97,12 +97,7 @@ export interface Queue {
    * `identity` first. The first seal stores the body, with the queue id as `batch`. Resolves to undefined when the
    * envelope is gone or another holder took it, as after an opt-out, a forget or an expired lease.
    */
-  seal(
-    qid: string,
-    terms: LeaseTerms,
-    mayLeave: (item: QueuedEnvelope) => Promise<boolean>,
-    identity?: Identity,
-  ): Promise<SealedEnvelope | undefined>;
+  seal(qid: string, terms: LeaseTerms, identity?: Identity): Promise<SealedEnvelope | undefined>;
   /** Drops an envelope the intake took or refused for good. */
   remove(qid: string): Promise<void>;
   /** Ends the lease of `holder` on these envelopes, which keep their place. */
@@ -117,7 +112,7 @@ export interface Queue {
    * that a request carried under `forgottenId`, whose events the intake deletes.
    */
   removeIdentified(forgottenId?: string): Promise<QueuedEnvelope[]>;
-  removeAllButOptOuts(key: string, platform: Platform): Promise<QueuedEnvelope[]>;
+  removeAllButOptOuts(): Promise<QueuedEnvelope[]>;
   /**
    * Drops envelopes from outside this health channel and all pending forget requests.
    */
@@ -258,13 +253,12 @@ export function newQueue({
       return free;
     },
 
-    seal: async (qid, terms, mayLeave, identity) => {
+    seal: async (qid, terms, identity) => {
       const items = await read();
       const item = items.find((candidate) => candidate.qid === qid);
       if (
         item === undefined ||
         !isFree(item, terms) ||
-        !(await mayLeave(item)) ||
         (item.awaitsId === true && identity === undefined)
       ) {
         return undefined;
@@ -311,12 +305,7 @@ export function newQueue({
         (item) => item.body === undefined || item.envelope.id === forgottenId,
       ),
 
-    removeAllButOptOuts: async (key, platform) =>
-      unsent(
-        await removeWhere(
-          (item) => item.isOptOut !== true || !isOptOutEnvelope(item, key, platform),
-        ),
-      ),
+    removeAllButOptOuts: async () => unsent(await removeWhere((item) => item.isOptOut !== true)),
     discardNonHealth: async (health) => {
       const hasForgets = (await readForgets()).length > 0;
       const dropped = await removeWhere((item) => !isHealthEnvelope(item, health));
@@ -409,53 +398,10 @@ function isQueuedEnvelope(value: unknown): value is QueuedEnvelope {
     return false;
   }
   const envelope: unknown = Reflect.get(value, "envelope");
-  if (typeof envelope !== "object" || envelope === null) {
-    return false;
-  }
-  const events: unknown = Reflect.get(envelope, "events");
   return (
-    Array.isArray(events) &&
-    events.length > 0 &&
-    events.every(
-      (event: unknown) =>
-        typeof event === "object" &&
-        event !== null &&
-        typeof Reflect.get(event, "name") === "string" &&
-        typeof Reflect.get(event, "day") === "string",
-    )
-  );
-}
-
-function isPrimaryLanguage(value: unknown): boolean {
-  return value === undefined || (isLanguage(value) && value === primaryLanguage(value));
-}
-
-function isAnonymousEnvelope(item: QueuedEnvelope, key: string, platform: Platform): boolean {
-  const { envelope } = item;
-  return (
-    item.awaitsId !== true &&
-    /^[0-9a-f]{16}$/.test(item.qid) &&
-    envelope.key === key &&
-    envelope.platform === platform &&
-    isVersion(envelope.version) &&
-    isPrimaryLanguage(envelope.ui_language) &&
-    (item.body === undefined || item.body === bodyOf(item))
-  );
-}
-
-/** Only a single anonymous opt-out may leave after consent is withdrawn. */
-export function isOptOutEnvelope(item: QueuedEnvelope, key: string, platform: Platform): boolean {
-  const { envelope } = item;
-  const [event] = envelope.events;
-  return (
-    isAnonymousEnvelope(item, key, platform) &&
-    isPrimaryLanguage(envelope.browser_language) &&
-    Object.keys(envelope).every((name) =>
-      ["key", "platform", "version", "ui_language", "browser_language", "events"].includes(name),
-    ) &&
-    envelope.events.length === 1 &&
-    event?.name === LifecycleEvent.OptedOut &&
-    Object.keys(event).length === 2
+    typeof envelope === "object" &&
+    envelope !== null &&
+    Array.isArray(Reflect.get(envelope, "events"))
   );
 }
 
@@ -465,10 +411,19 @@ function isHealthEnvelope(
 ): boolean {
   const { envelope } = item;
   return (
-    isAnonymousEnvelope(item, key, platform) &&
+    item.awaitsId !== true &&
+    /^[0-9a-f]{16}$/.test(item.qid) &&
+    envelope.key === key &&
+    envelope.platform === platform &&
+    isVersion(envelope.version) &&
+    (envelope.ui_language === undefined ||
+      (isLanguage(envelope.ui_language) &&
+        envelope.ui_language === primaryLanguage(envelope.ui_language))) &&
     Object.keys(envelope).every((name) =>
       ["key", "platform", "version", "ui_language", "events"].includes(name),
     ) &&
-    envelope.events.every((event) => isHealthEvent(event, errorCodes))
+    envelope.events.length > 0 &&
+    envelope.events.every((event) => isHealthEvent(event, errorCodes)) &&
+    (item.body === undefined || item.body === bodyOf(item))
   );
 }

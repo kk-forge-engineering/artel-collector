@@ -45,7 +45,7 @@ export function newRecordingCollector<M extends Mode = typeof Mode.Anonymous>(
   let state: CollectionState = CollectionState.Anonymous;
   let isInstalled = false;
   let isVersionMarked = false;
-  const throttle = newThrottle(clock, reportError);
+  const throttle = newThrottle();
   const record = (name: string, params?: EventParams): boolean => {
     if (state === CollectionState.OptedOut) {
       return false;
@@ -56,12 +56,13 @@ export function newRecordingCollector<M extends Mode = typeof Mode.Anonymous>(
   return {
     events,
     track: async (name, given, options) => {
+      const now = clock.now();
       const event = acceptedEvent({ name, given, options, reportError });
       if (event === undefined) {
         return;
       }
-      const call = throttle.call(name, event.throttleMs);
-      if (call !== undefined && !throttle.isDropped(call) && record(name, event.params)) {
+      const call = { name, throttleMs: event.throttleMs, now };
+      if (!throttle.isDropped(call) && record(name, event.params)) {
         throttle.went(call);
       }
     },

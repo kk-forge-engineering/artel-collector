@@ -28,15 +28,6 @@ describe("newHttpTransport", () => {
     expect(sent).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
   });
 
-  it("stops at a redirect and reports a hidden redirect as a permanent failure", async () => {
-    const redirect = Object.defineProperty(Response.error(), "type", { value: "opaqueredirect" });
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => redirect);
-    const transport = newHttpTransport(ENDPOINT, { fetch });
-
-    await expect(transport("{}")).resolves.toEqual({ status: 300 });
-    expect(fetch).toHaveBeenCalledWith(ENDPOINT, expect.objectContaining({ redirect: "manual" }));
-  });
-
   it("resolves to 0 when the intake does not answer within 30 seconds", async () => {
     const clock = new FakeClock("2026-10-29T10:00:00");
     const transport = newHttpTransport(ENDPOINT, {

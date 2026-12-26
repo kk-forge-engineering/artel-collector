@@ -64,6 +64,18 @@ describe("when the id changes", () => {
     ).toEqual([["user-a", 1]]);
   });
 
+  it("starts afresh after forget, so the next user takes nothing of the forgotten one", async () => {
+    let id: string | undefined = "user-a";
+    const harness = newHarness({ getId: () => id });
+    await harness.collector.track("as_a");
+    await harness.collector.forget("user-a");
+    id = "user-b";
+    await harness.collector.track("as_b");
+    await harness.settle();
+
+    expect(harness.fetch.eventNames).toEqual(["as_b"]);
+  });
+
   it("drops what waited after the forgotten user, so the next user takes none of it", async () => {
     let id: string | undefined = "user-a";
     const harness = newHarness({ getId: () => id });
@@ -79,24 +91,37 @@ describe("when the id changes", () => {
     expect(harness.fetch.eventNames).toEqual(["as_b"]);
   });
 
-  it.each(["user-b", "<forgotten>"])(
-    "drops the signed-out event after forget when the next id is %s",
-    async (nextId) => {
-      let id: string | undefined = "user-a";
-      const harness = newHarness({ getId: () => id });
-      await harness.collector.track("as_a");
-      await harness.settle();
-      id = undefined;
-      await harness.collector.forget("user-a");
-      await harness.collector.track("signed_out");
+  it("counts the next id after forget as another user, so what waited after the forget goes under no id", async () => {
+    let id: string | undefined = "user-a";
+    const harness = newHarness({ getId: () => id });
+    await harness.collector.track("as_a");
+    await harness.settle();
+    id = undefined;
+    await harness.collector.forget("user-a");
+    await harness.collector.track("signed_out");
 
-      id = nextId;
-      await harness.collector.track("as_next");
-      await harness.settle();
+    id = "user-b";
+    await harness.collector.track("as_b");
+    await harness.settle();
 
-      expect(harness.fetch.eventNamesByRequest).toEqual([["as_a"], ["as_next"]]);
-    },
-  );
+    expect(harness.fetch.eventNamesByRequest).toEqual([["as_a"], ["as_b"]]);
+  });
+
+  it("counts the next id after forget as another user, even an id that spells the forget marker", async () => {
+    let id: string | undefined = "user-a";
+    const harness = newHarness({ getId: () => id });
+    await harness.collector.track("as_a");
+    await harness.settle();
+    id = undefined;
+    await harness.collector.forget("user-a");
+    await harness.collector.track("signed_out");
+
+    id = "<forgotten>";
+    await harness.collector.track("as_next");
+    await harness.settle();
+
+    expect(harness.fetch.eventNamesByRequest).toEqual([["as_a"], ["as_next"]]);
+  });
 
   it("starts a new session for another user, so no session holds the events of two users", async () => {
     let id: string | undefined = "user-a";

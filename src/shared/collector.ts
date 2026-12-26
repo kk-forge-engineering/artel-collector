@@ -27,13 +27,7 @@ import { newInstallState } from "./installState.js";
 import { exclusive } from "./lock.js";
 import { newOutbox } from "./outbox.js";
 import { newPageReader, notePageReader, type PageRead, type PageReader } from "./page.js";
-import {
-  isOptOutEnvelope,
-  namesUser,
-  newQueue,
-  type Identity,
-  type QueuedEnvelope,
-} from "./queue.js";
+import { namesUser, newQueue, type Identity, type QueuedEnvelope } from "./queue.js";
 import {
   carriesPage,
   channelTakes,
@@ -112,7 +106,7 @@ export function newCoreCollector({
     identify: () => lock(async () => identityIn(await currentFields())),
     mayLeave: async (item) => {
       if (item.isOptOut === true) {
-        return !health && isOptOutEnvelope(item, key, product.platform);
+        return true;
       }
       const { recordsEvents, idKind } = await currentFields();
       return recordsEvents && (idKind !== undefined || !namesUser(item));
@@ -131,9 +125,9 @@ export function newCoreCollector({
     : undefined;
   const pageOf = (name: string): PageRead | undefined => pages?.read(name);
 
-  const throttle = newThrottle(clock, reportError);
+  const throttle = newThrottle();
 
-  // Pending requests or the first call that reaches storage start the collector.
+  // The install day is the local date of the first call of any method, so it waits on no particular event.
   let started = false;
 
   /**
@@ -274,7 +268,7 @@ export function newCoreCollector({
       await giveBack(await queue.removeIdentified());
     }
     if (state === CollectionState.OptedOut) {
-      await giveBack(await queue.removeAllButOptOuts(key, product.platform));
+      await giveBack(await queue.removeAllButOptOuts());
     }
   }
 
@@ -405,7 +399,8 @@ export function newCoreCollector({
    */
   async function sendWhatIsLeft(): Promise<void> {
     await lock(async () => {
-      if (await queue.holdsRequests()) {
+      // Startup reports a queue read failure on the next call that needs the queue.
+      if (await queue.holdsRequests().catch(() => false)) {
         await startOnce();
       }
     }).catch(reportError);
@@ -413,6 +408,7 @@ export function newCoreCollector({
 
   const collector: Collector = {
     track: async (name, given, trackOptions) => {
+      const calledAt = clock.now();
       const event = acceptedEvent({ name, given, options: trackOptions, reportError });
       if (event === undefined) {
         return;
@@ -421,13 +417,10 @@ export function newCoreCollector({
         reportError(new TypeError("artel: expected a health operation with a result"));
         return;
       }
-      const call = throttle.call(name, event.throttleMs);
-      if (call === undefined) {
-        return;
-      }
       const page = pageOf(name);
       await serialize(async () => {
         // The check and the mark run in the lock, so of two calls in quick turn only the first goes.
+        const call = { name, throttleMs: event.throttleMs, now: calledAt };
         if (throttle.isDropped(call)) {
           return false;
         }
@@ -516,16 +509,13 @@ export function newCoreCollector({
         return;
       }
       const hasRequest = await serialize(async () => {
+        await queueForget(id);
         // The intake deletes the id's events, so each envelope of the id gives back its marks, sent or not.
         await giveBack(await queue.removeId(id));
         // The events that wait for an id after the last user are that user's, so they go with it. The next id counts
         // as another user, so the events that wait after the forget never go under it.
-        const isLastId = (await install.lastId()) === id;
-        if (isLastId) {
+        if ((await install.lastId()) === id) {
           await giveBack(await queue.removeIdentified());
-        }
-        await queueForget(id);
-        if (isLastId) {
           await install.forgetLastId();
         }
         return true;
@@ -557,7 +547,7 @@ export function newCoreCollector({
   return collector;
 }
 
-/** Returns the batching delay in milliseconds. */
+/** Returns the longest an event waits in the queue before a send starts, as the options set it. */
 export function sendDelayMsOf({
   sendDelaySeconds,
 }: Pick<CollectorOptions, "sendDelaySeconds">): number {

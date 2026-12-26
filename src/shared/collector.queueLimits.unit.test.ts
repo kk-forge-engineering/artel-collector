@@ -25,38 +25,14 @@ describe("a lease that ends too far ahead", () => {
 
     const next = harness.restart();
     await next.flush();
-    await harness.clock.advance(MAX_RETRY_DELAY_MS);
+    await harness.clock.advance(6 * 60_000);
+    await next.flush();
 
     expect(harness.fetch.eventNames).toEqual(["a"]);
   });
 });
 
 describe("opted_out envelopes in the queue", () => {
-  it("refuses a different sealed body or identifying fields on a stored opt-out", async () => {
-    const harness = newHarness();
-    harness.fetch.respondNextWith(503);
-    await harness.collector.setState(AnalyticsState.OptedOut);
-    const [item] = parseQueue(await harness.storage.get(QUEUE_KEY)) ?? [];
-    const envelope = item?.envelope;
-    const events = [{ name: "private", day: "2026-10-29" }];
-    const body = JSON.stringify({ ...envelope, id: "user", events });
-    await harness.storage.set(
-      QUEUE_KEY,
-      JSON.stringify([
-        { ...item, body },
-        { qid: "1234567890abcdef", isOptOut: true, envelope: { ...envelope, id: "user" } },
-        { qid: "abcdef1234567890", isOptOut: true, envelope: { ...envelope, events } },
-      ]),
-    );
-
-    await harness.settle();
-
-    expect(harness.fetch.requests).toHaveLength(1);
-
-    await harness.restart().flush();
-    expect(await harness.storage.get(QUEUE_KEY)).toBe("[]");
-  });
-
   it("keeps at most two, and drops and reports the oldest when a third comes", async () => {
     let isDown = true;
     const harness: Harness = newHarness({

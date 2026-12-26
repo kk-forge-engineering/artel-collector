@@ -273,6 +273,18 @@ describe("the analytics state", () => {
     expect(harness.errors).toHaveLength(1);
   });
 
+  it("drops the queued events that name the user when the user leaves the identified state", async () => {
+    const harness = newHarness({ getId: () => USER_ID });
+    await harness.collector.track("identified");
+
+    await harness.collector.setState(AnalyticsState.Anonymous);
+    await harness.collector.track("anonymous");
+    await harness.settle();
+
+    expect(harness.fetch.eventNames).toEqual(["anonymous"]);
+    expect(harness.fetch.requests[0]?.envelope).not.toHaveProperty("id");
+  });
+
   it("starts a new session on each change of state", async () => {
     const harness = newHarness({ getId: () => USER_ID, state: AnalyticsState.Anonymous });
     await harness.collector.track("anonymous");
@@ -416,7 +428,7 @@ describe("getState over a failing storage", () => {
     expect(harness.errors).toEqual([new Error("install day unavailable")]);
   });
 
-  it("reports both startup and getState failures and resolves to anonymous", async () => {
+  it("resolves to anonymous and reports the failure", async () => {
     const storage: StorageAdapter = {
       get: () => Promise.reject(new Error("storage gone")),
       set: () => Promise.reject(new Error("storage gone")),
@@ -424,6 +436,6 @@ describe("getState over a failing storage", () => {
     const harness = newHarness({ storage, state: undefined });
 
     expect(await harness.collector.getState()).toBe(AnalyticsState.Anonymous);
-    expect(harness.errors).toEqual([new Error("storage gone"), new Error("storage gone")]);
+    expect(harness.errors).toEqual([new Error("storage gone")]);
   });
 });

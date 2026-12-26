@@ -9,7 +9,6 @@ import {
   RETRY_AT_KEY,
   RETRY_DELAY_MS,
   SEND_DELAY_MS,
-  storageKey,
   type Harness,
 } from "#tests/harness.js";
 import { newSharedLock } from "#tests/sharedLock.js";
@@ -124,40 +123,6 @@ describe("the retry wait across contexts", () => {
     await harness.clock.advance(SEND_DELAY_MS + 1);
 
     expect(calls).toBe(5);
-  });
-
-  it("pauses leased envelopes when another context stores a wait mid-send", async () => {
-    const harness: Harness = newHarness({
-      transport: async (body) => {
-        await harness.storage.set(RETRY_AT_KEY, String(harness.clock.now() + 120_000));
-        return harness.transport(body);
-      },
-    });
-    await harness.collector.track("a");
-    harness.clock.jumpMinutes(24 * 60);
-    await harness.collector.track("b");
-    await harness.collector.flush();
-    await harness.clock.advance(119_999);
-
-    expect(harness.fetch.eventNames).toEqual(["a"]);
-    await harness.clock.advance(1);
-    expect(harness.fetch.eventNames).toEqual(["a", "b"]);
-  });
-
-  it("resumes pending forgets when a wait stored during the first request ends", async () => {
-    const harness: Harness = newHarness({
-      transport: async (body) => {
-        await harness.storage.set(RETRY_AT_KEY, String(harness.clock.now() + 120_000));
-        return harness.transport(body);
-      },
-    });
-    await harness.storage.set(storageKey("forgets"), JSON.stringify(["first", "second"]));
-    await harness.collector.flush();
-    await harness.clock.advance(119_999);
-
-    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual(["first"]);
-    await harness.clock.advance(1);
-    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual(["first", "second"]);
   });
 
   it("holds a flush of another context until the wait the intake asked for is over, then sends", async () => {

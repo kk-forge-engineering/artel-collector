@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { newChromeStorageAdapter, newExtensionCollector } from "./extension.js";
 import { newMemoryStorage } from "../../shared/exports.js";
-import { FakeClock } from "#tests/fakeClock.js";
 import { FakeFetch } from "#tests/fakeFetch.js";
 import { ENDPOINT, KEY, USER_ID } from "#tests/harness.js";
 import { stubChrome, stubServiceWorker, type FakeChrome } from "#tests/fakeChrome.js";
@@ -46,6 +45,25 @@ describe("newExtensionCollector", () => {
 
   it("sends the manifest version and the primary browser language, over chrome.storage.local", async () => {
     const { chrome, fetch } = stubWorker();
+    const usage = newExtensionCollector({ key: KEY, endpoint: ENDPOINT, mode: "anonymous" });
+
+    await usage.track("report_exported");
+    await usage.flush();
+
+    const envelope = fetch.requests[0]?.envelope;
+    expect(envelope).toMatchObject({
+      key: KEY,
+      platform: "extension",
+      version: "3.1.0",
+      browser_language: "pt",
+    });
+    expect(envelope).not.toHaveProperty("id");
+    expect(envelope).not.toHaveProperty("browser");
+    expect(chrome.items.size).toBeGreaterThan(0);
+  });
+
+  it("sends no interface language unless the product gives one", async () => {
+    const { fetch } = stubWorker();
     const errors: Error[] = [];
     const usage = newExtensionCollector({
       key: KEY,
@@ -57,19 +75,8 @@ describe("newExtensionCollector", () => {
     await usage.track("report_exported");
     await usage.flush();
 
-    expect(chrome.accessLevels).toEqual([{ accessLevel: "TRUSTED_CONTEXTS" }]);
-    const envelope = fetch.requests[0]?.envelope;
-    expect(envelope).toMatchObject({
-      key: KEY,
-      platform: "extension",
-      version: "3.1.0",
-      browser_language: "pt",
-    });
-    expect(envelope).not.toHaveProperty("id");
-    expect(envelope).not.toHaveProperty("browser");
-    expect(envelope).not.toHaveProperty("ui_language");
+    expect(fetch.requests[0]?.envelope).not.toHaveProperty("ui_language");
     expect(errors).toEqual([]);
-    expect(chrome.items.size).toBeGreaterThan(0);
   });
 
   it("sends the id, the browser and the full languages once the user is identified", async () => {
@@ -79,7 +86,6 @@ describe("newExtensionCollector", () => {
       endpoint: ENDPOINT,
       mode: "identified",
       getId: () => USER_ID,
-      uiLanguage: "fr-CA",
     });
 
     await usage.setState("identified");
@@ -88,7 +94,6 @@ describe("newExtensionCollector", () => {
 
     expect(fetch.requests[0]?.envelope).toMatchObject({
       browser_language: "pt-BR",
-      ui_language: "fr-CA",
       browser: { name: "chrome", major: 131 },
       id: USER_ID,
     });
@@ -106,6 +111,23 @@ describe("newExtensionCollector", () => {
       id_kind: "pseudonymous",
       browser: { name: "chrome", major: 131 },
     });
+  });
+
+  it("sends the interface language the product gives", async () => {
+    const { fetch } = stubWorker();
+    const usage = newExtensionCollector({
+      key: KEY,
+      endpoint: ENDPOINT,
+      mode: "identified",
+      getId: () => USER_ID,
+      uiLanguage: "fr-CA",
+    });
+
+    await usage.setState("identified");
+    await usage.track("report_exported");
+    await usage.flush();
+
+    expect(fetch.requests[0]?.envelope.ui_language).toBe("fr-CA");
   });
 
   it("takes the version it is given over the manifest one, and reads no manifest for it", async () => {
@@ -143,7 +165,7 @@ describe("newExtensionCollector", () => {
     expect(chrome.items.size).toBeGreaterThan(0);
   });
 
-  it("sends no interface language outside Chrome with a version and custom storage", async () => {
+  it("builds outside an extension context with only a version, and sends no interface language", async () => {
     vi.stubGlobal("chrome", undefined);
     const fetch = new FakeFetch();
     vi.stubGlobal("fetch", fetch.fetch);
@@ -181,6 +203,19 @@ describe("newExtensionCollector", () => {
 });
 
 describe("the access level of chrome.storage.local", () => {
+  /** Makes a collector of an extension page or worker, and returns the fake Chrome and what reached onError. */
+  function newCollectorIn(chrome: FakeChrome): { chrome: FakeChrome; errors: Error[] } {
+    vi.stubGlobal("navigator", { language: "pt-BR" });
+    const errors: Error[] = [];
+    newExtensionCollector({
+      key: KEY,
+      endpoint: ENDPOINT,
+      mode: "anonymous",
+      onError: (error) => errors.push(error),
+    });
+    return { chrome, errors };
+  }
+
   it.each([
     ["an extension page", false],
     ["the service worker", true],
@@ -197,94 +232,129 @@ describe("the access level of chrome.storage.local", () => {
     expect(added).toEqual([]);
   });
 
-  it.each([
-    ["default", "accepts"],
-    ["custom", "accepts"],
-    ["custom", "rejects"],
-  ])(
-    "waits to use %s storage until Chrome %s the worker's access request",
-    async (kind, response) => {
-      stubServiceWorker();
-      const chrome = stubChrome();
-      let setLevel: () => void = () => undefined;
-      vi.spyOn(chrome.storage.local, "setAccessLevel").mockImplementation(
-        () =>
-          new Promise<void>((resolve, reject) => {
-            setLevel = response === "accepts" ? resolve : () => reject(new Error("not allowed"));
-          }),
-      );
-      const storage = kind === "custom" ? newMemoryStorage() : undefined;
-      const get = vi.spyOn(storage ?? chrome.storage.local, "get");
-      const clock = new FakeClock("2026-10-29T10:00:00");
-      const fetch = new FakeFetch();
-      vi.stubGlobal("fetch", fetch.fetch);
-      vi.stubGlobal("navigator", { language: "pt-BR" });
-      const collector = newExtensionCollector({
-        key: KEY,
-        endpoint: ENDPOINT,
-        clock,
-        storage,
-        mode: "anonymous",
+  it("closes it to content scripts in the service worker", async () => {
+    stubServiceWorker();
+    const { chrome, errors } = newCollectorIn(stubChrome());
+    await Promise.resolve();
+
+    expect(chrome.accessLevels).toEqual([{ accessLevel: "TRUSTED_CONTEXTS" }]);
+    expect(errors).toEqual([]);
+  });
+
+  it("reads and writes no storage in the service worker until Chrome has set the level", async () => {
+    stubServiceWorker();
+    const chrome = stubChrome();
+    let setLevel: () => void = () => undefined;
+    chrome.storage.local.setAccessLevel = () =>
+      new Promise<void>((resolve) => {
+        setLevel = resolve;
       });
+    const reads: string[] = [];
+    const get = chrome.storage.local.get;
+    chrome.storage.local.get = async (key) => {
+      reads.push(key);
+      return get(key);
+    };
+    vi.stubGlobal("navigator", { language: "pt-BR" });
+    const collector = newExtensionCollector({ key: KEY, endpoint: ENDPOINT, mode: "anonymous" });
 
-      const tracked = collector.track("a");
-      await clock.advance(0);
-      expect(get).not.toHaveBeenCalled();
-      setLevel();
-      await tracked;
-      expect(get).toHaveBeenCalled();
-      await collector.flush();
+    const tracked = collector.track("a");
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    const readsBefore = reads.length;
+    setLevel();
+    await tracked;
 
-      expect(fetch.eventNames).toEqual(["a"]);
-    },
-  );
+    expect([readsBefore, reads.length > 0, chrome.items.has(`artel.${KEY}.queue`)]).toEqual([
+      0,
+      true,
+      true,
+    ]);
+  });
 
-  it.each(["page", "worker"])(
-    "blocks default storage when Chrome refuses trusted access in a %s",
-    async (context) => {
-      if (context === "worker") {
-        stubServiceWorker();
-      }
-      const chrome = stubChrome();
-      const transport = vi.fn<() => Promise<number>>(async () => 204);
-      const restrict = vi
-        .spyOn(chrome.storage.local, "setAccessLevel")
-        .mockRejectedValue(new Error("not allowed"));
-      const get = vi.spyOn(chrome.storage.local, "get");
-      vi.stubGlobal("navigator", { language: "pt-BR" });
-      const errors: Error[] = [];
-      const collector = newExtensionCollector({
-        key: KEY,
-        clock: new FakeClock("2026-10-29T10:00:00"),
-        transport,
-        mode: "pseudonymous",
-        onError: (error) => errors.push(error),
+  it("reads a storage the product gives no sooner in the service worker than Chrome has set the level", async () => {
+    stubServiceWorker();
+    const chrome = stubChrome();
+    let setLevel: () => void = () => undefined;
+    chrome.storage.local.setAccessLevel = () =>
+      new Promise<void>((resolve) => {
+        setLevel = resolve;
       });
+    const items = new Map<string, string>();
+    const reads: string[] = [];
+    vi.stubGlobal("navigator", { language: "pt-BR" });
+    const collector = newExtensionCollector({
+      key: KEY,
+      endpoint: ENDPOINT,
+      mode: "anonymous",
+      storage: {
+        get: async (key) => {
+          reads.push(key);
+          return items.get(key);
+        },
+        set: async (key, value) => {
+          items.set(key, value);
+        },
+      },
+    });
 
-      await collector.setState("pseudonymous");
-      await collector.track("a");
-      await collector.flush();
+    const tracked = collector.track("a");
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    const readsBefore = reads.length;
+    setLevel();
+    await tracked;
 
-      expect(restrict).toHaveBeenCalledWith({ accessLevel: "TRUSTED_CONTEXTS" });
-      expect(errors).toContainEqual(new Error("not allowed"));
-      expect(get).not.toHaveBeenCalled();
-      expect(chrome.items.size).toBe(0);
-      expect(transport).not.toHaveBeenCalled();
-    },
-  );
+    expect([readsBefore, reads.length > 0]).toEqual([0, true]);
+  });
+
+  it("leaves it as it is in an extension page, which may not set it", () => {
+    const { chrome, errors } = newCollectorIn(stubChrome());
+
+    expect(chrome.accessLevels).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it("reports a call that rejects to onError, throws nothing, and still records", async () => {
+    stubServiceWorker();
+    const chrome = stubChrome();
+    chrome.storage.local.setAccessLevel = async () => {
+      throw new Error("not allowed");
+    };
+    vi.stubGlobal("navigator", { language: "pt-BR" });
+    const errors: Error[] = [];
+
+    await newExtensionCollector({
+      key: KEY,
+      endpoint: ENDPOINT,
+      mode: "anonymous",
+      onError: (error) => errors.push(error),
+    }).track("a");
+
+    expect([errors, chrome.items.has(`artel.${KEY}.queue`)]).toEqual([
+      [new Error("not allowed")],
+      true,
+    ]);
+  });
+
+  it("reports a Chrome without setAccessLevel to onError, and throws nothing", () => {
+    stubServiceWorker();
+    const chrome = stubChrome();
+    Reflect.deleteProperty(chrome.storage.local, "setAccessLevel");
+
+    const { errors } = newCollectorIn(chrome);
+
+    expect(errors).toEqual([expect.any(Error)]);
+  });
 
   it("names the missing setAccessLevel in what it reports", () => {
     stubServiceWorker();
     const chrome = stubChrome();
     Reflect.deleteProperty(chrome.storage.local, "setAccessLevel");
 
-    const errors: Error[] = [];
-    newExtensionCollector({
-      key: KEY,
-      endpoint: ENDPOINT,
-      mode: "anonymous",
-      onError: (error) => errors.push(error),
-    });
+    const { errors } = newCollectorIn(chrome);
 
     expect(errors).toEqual([
       new TypeError(

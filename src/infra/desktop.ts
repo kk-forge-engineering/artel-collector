@@ -80,7 +80,7 @@ export function newDesktopHealthCollector({
     health: { errorCodes },
   });
   startInWindow(collector);
-  return toHealthCollector(collector, onError);
+  return toHealthCollector(collector);
 }
 
 function withWebviewDefaults(options: DesktopCollectorOptions) {

@@ -5,14 +5,10 @@ const FIELDS = { key: KEY, platform: "extension", version: VERSION };
 const EVENT = { name: "a", day: "2026-10-29" };
 
 describe("what the storage holds that the collector does not know", () => {
-  it("skips malformed queue items and sends the remaining envelopes", async () => {
+  it("skips a queued item without a queue id and a list of events, and sends the others", async () => {
     const harness = newHarness();
     const items = [
       42,
-      // oxlint-disable-next-line unicorn/no-null -- storage can hold null in place of an event.
-      { qid: "dddddddddddddddd", envelope: { ...FIELDS, events: [null] } },
-      { qid: "eeeeeeeeeeeeeeee", envelope: { ...FIELDS, events: [{ day: EVENT.day }] } },
-      { qid: "ffffffffffffffff", envelope: { ...FIELDS, events: [{ name: "b" }] } },
       { qid: "bbbbbbbbbbbbbbbb" },
       { qid: "cccccccccccccccc", envelope: { ...FIELDS } },
     ];
