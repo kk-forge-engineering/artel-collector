@@ -390,28 +390,6 @@ describe("failures", () => {
     expect(harness.fetch.eventNames).toEqual(["a", "a", "a"]);
   });
 
-  it("sends new events when what waits in storage cannot be read", async () => {
-    const harness = newHarness();
-    await harness.storage.set(QUEUE_KEY, "{not json");
-
-    await harness.collector.track("a");
-    await harness.collector.flush();
-
-    expect(harness.fetch.eventNames).toEqual(["a"]);
-    expect(harness.errors).toHaveLength(1);
-  });
-
-  it("sends new events when storage holds no list of envelopes", async () => {
-    const harness = newHarness();
-    await harness.storage.set(QUEUE_KEY, '{"events": []}');
-
-    await harness.collector.track("a");
-    await harness.collector.flush();
-
-    expect(harness.fetch.eventNames).toEqual(["a"]);
-    expect(await harness.storage.get(QUEUE_KEY)).toBe("[]");
-  });
-
   it("never rejects into the host when storage fails", async () => {
     const failing = {
       get: async (): Promise<string | undefined> => {

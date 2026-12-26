@@ -67,7 +67,7 @@ export interface LeaseTerms {
 }
 
 /** What a stored envelope must match for a health collector to send it. */
-export interface HealthChannel {
+interface HealthChannel {
   key: string;
   platform: Platform;
   errorCodes: ReadonlySet<string>;
@@ -79,7 +79,7 @@ export interface HealthChannel {
  * ones no seal stored a body for, since the intake may keep a request that failed for the sender. `removeId` resolves
  * to all of them.
  */
-interface Queue {
+export interface Queue {
   /**
    * Adds the event to the newest envelope with the same fields while it has no body and stays within 100 events and 60
    * kB, else to a new one. An `opted_out` takes an envelope of its own. Resolves to whether that envelope holds 100

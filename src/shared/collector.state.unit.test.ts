@@ -42,7 +42,7 @@ describe("the analytics state", () => {
     expect(await harness.collector.getState()).toBe("opted_out");
   });
 
-  it("sends opted_out in an envelope of its own, under a session no other event shares", async () => {
+  it("sends opted_out alone without a session", async () => {
     const harness = newHarness({ getId: () => USER_ID, browser: { name: "chrome", major: 131 } });
     await harness.collector.track("before");
 
@@ -347,7 +347,7 @@ describe("what a change of state leaves behind", () => {
     expect(await harness.collector.getState()).toBe("anonymous");
   });
 
-  it("starts a new session once the channel is anonymous under a stored identified state", async () => {
+  it("omits the session after the channel becomes anonymous", async () => {
     const harness = newHarness({ getId: () => USER_ID });
     await harness.collector.track("identified");
     await harness.settle();
@@ -359,7 +359,7 @@ describe("what a change of state leaves behind", () => {
       (request) => request.envelope.session,
     );
     expect(harness.fetch.eventNames).toEqual(["identified", "anonymous"]);
-    expect(anonymous).not.toBe(identified);
+    expect([identified, anonymous]).toEqual([expect.any(String), undefined]);
   });
 
   it("drops the identified state and the waiting events once the channel is anonymous", async () => {

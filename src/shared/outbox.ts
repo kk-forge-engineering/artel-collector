@@ -1,15 +1,9 @@
 import type { Clock } from "./clock.js";
 import { daysBetween, parseDay, utcDateAt, type CalendarDate } from "./calendar.js";
 import type { Envelope, UsageEvent } from "./envelope.js";
-import { isTestKey, isUsableId, quoted } from "./hostInput.js";
+import { isUsableId, quoted } from "./hostInput.js";
 import type { Lock } from "./lock.js";
-import {
-  newQueue,
-  type HealthChannel,
-  type Identity,
-  type LeaseTerms,
-  type QueuedEnvelope,
-} from "./queue.js";
+import type { Identity, LeaseTerms, Queue, QueuedEnvelope } from "./queue.js";
 import { newRandomId, type Random } from "./random.js";
 import type { StorageAdapter } from "./storage.js";
 import type { Transport, TransportResult } from "./transport.js";
@@ -54,32 +48,12 @@ interface Outbox {
    * that carries a forgotten id thus reaches the intake before the forget does.
    */
   send(): Promise<void>;
-  /**
-   * Drops every envelope not sent yet, except those that carry an `opted_out` event. Resolves to the dropped
-   * envelopes whose marks may go back, as `src/shared/queue.ts` describes.
-   */
-  discard(): Promise<QueuedEnvelope[]>;
-  /**
-   * Drops the envelopes of this id and stores the request that asks the intake to delete the id's events, except with
-   * a test key. Resolves to all of them, since the intake deletes their events too.
-   */
-  forget(id: string): Promise<QueuedEnvelope[]>;
-  /**
-   * Drops the envelopes that name a user or that await an id. Resolves to those whose marks may go back, which with
-   * `forgottenId` are all envelopes of the id that the caller forgets next.
-   */
-  discardIdentified(forgottenId?: string): Promise<QueuedEnvelope[]>;
-  discardIncompatible(health?: HealthChannel): Promise<QueuedEnvelope[]>;
-  /** Resolves to whether the storage holds an envelope or a forget request to send. */
-  holdsRequests(): Promise<boolean>;
 }
 
-/**
- * Expects the caller to run `add`, `discard`, `forget`, `discardIdentified` and `holdsRequests` inside its own `lock`,
- * which it holds for the whole recording of an event. The sends take the lock themselves.
- */
+/** Expects the caller to hold `lock` through `add`. Sends take the lock themselves. */
 export function newOutbox({
   key,
+  queue,
   storage,
   lock,
   transport,
@@ -94,6 +68,7 @@ export function newOutbox({
 }: {
   /** The channel key, which a forget request names. */
   key: string;
+  queue: Queue;
   storage: StorageAdapter;
   lock: Lock;
   transport: Transport;
@@ -113,11 +88,10 @@ export function newOutbox({
    */
   giveBack: (items: readonly QueuedEnvelope[]) => Promise<void>;
   clock: Clock;
-  /** Makes the queue ids and names this outbox's leases. */
+  /** Names this outbox's leases. */
   random: Random;
   reportError: (error: unknown) => void;
 }): Outbox {
-  const queue = newQueue({ storage, random, reportError });
   /** Names this outbox's leases, apart from those of other contexts that share the storage. */
   const holder = newRandomId(random);
   let cancelSendTimer: (() => void) | undefined;
@@ -341,19 +315,6 @@ export function newOutbox({
     },
     sendSoon: () => sendWithin(sendDelayMs),
     send,
-    // A send in progress holds leases on what it took. Dropping those envelopes here keeps that send from sending them
-    // again.
-    discard: () => queue.removeAllButOptOuts(),
-    forget: async (id) => {
-      // The intake answers a forget with a test key 403, since it would delete the user's live events too.
-      if (!isTestKey(key)) {
-        await queue.addForget(id);
-      }
-      return queue.removeId(id);
-    },
-    discardIdentified: (forgottenId) => queue.removeIdentified(forgottenId),
-    discardIncompatible: (health) => queue.discardIncompatible(health),
-    holdsRequests: () => queue.holdsRequests(),
   };
 }
 

@@ -17,6 +17,7 @@ import {
 import {
   accepted,
   checkedBuild,
+  isTestKey,
   isUsableId,
   newBrowserReader,
   newStringStorage,
@@ -33,7 +34,7 @@ import { newInstallState } from "./installState.js";
 import { exclusive } from "./lock.js";
 import { newOutbox } from "./outbox.js";
 import { newPageReader, notePageReader, type PageRead, type PageReader } from "./page.js";
-import { namesUser, type Identity, type QueuedEnvelope } from "./queue.js";
+import { namesUser, newQueue, type Identity, type QueuedEnvelope } from "./queue.js";
 import {
   carriesPage,
   channelTakes,
@@ -81,7 +82,7 @@ export function newCoreCollector({
 }: CoreCollectorOptions): Collector {
   const product = checkedBuild(options);
   const healthErrorCodes = new Set(health?.errorCodes);
-  const { mode } = options;
+  const { key, mode } = options;
   const { clock, random } = host;
   const transports = transportsOf(options, host.newTransport);
   const storage = newChannelStorage(newStringStorage(options.storage), options.key);
@@ -105,8 +106,10 @@ export function newCoreCollector({
     random,
     reportError,
   });
+  const queue = newQueue({ storage, random, reportError });
   const outbox = newOutbox({
-    key: options.key,
+    key,
+    queue,
     storage,
     lock,
     ...transports,
@@ -137,19 +140,19 @@ export function newCoreCollector({
   const throttle = newThrottle();
 
   // The install day is the local date of the first call of any method, so it waits on no particular event.
-  let isInstallDayKnown = false;
+  let started = false;
 
   /**
    * Stores the install day, settles the stored state and schedules the first send, once per collector. The caller
    * holds the lock.
    */
   async function startOnce(): Promise<void> {
-    if (isInstallDayKnown) {
+    if (started) {
       return;
     }
     await install.installDayOr(localDateAt(clock.now()));
-    await settleStoredState();
-    isInstallDayKnown = true;
+    await settleStoredState(await install.state());
+    started = true;
     // The first send carries what an earlier run of the host left queued. A run stopped mid-send holds a lease, and its
     // events go with the first send after the lease runs out.
     outbox.sendSoon();
@@ -167,14 +170,8 @@ export function newCoreCollector({
     // Each operation reads and writes several storage keys. The lock keeps two events from both taking the same
     // first-of-day mark.
     return lock(async () => {
-      try {
-        await startOnce();
-      } catch (error) {
-        if (!runsUnstarted) {
-          throw error;
-        }
-        reportError(error);
-      }
+      const start = startOnce();
+      await (runsUnstarted ? start.catch(reportError) : start);
       return operation();
     }).catch((error: unknown) => {
       reportError(error);
@@ -198,7 +195,7 @@ export function newCoreCollector({
       return;
     }
     if (last !== undefined) {
-      await giveBack(await outbox.discardIdentified());
+      await giveBack(await queue.removeIdentified());
       await install.endSession();
     }
     await install.setLastId(id);
@@ -230,9 +227,9 @@ export function newCoreCollector({
   async function leaveIdentity(): Promise<void> {
     const last = await install.lastId();
     // The events go before the forget is stored. When the drop fails, no forget goes ahead of an event of the same id.
-    await giveBack(await outbox.discardIdentified(last));
+    await giveBack(await queue.removeIdentified(last));
     if (isUsableId(last)) {
-      await outbox.forget(last);
+      await queueForget(last);
     }
     // The install id goes before the last id. A run that stops between them then keeps the last id, and the next run
     // leaves it again.
@@ -240,23 +237,11 @@ export function newCoreCollector({
     await install.setLastId("");
   }
 
-  /**
-   * Stores `next` and leaves the id of `previous`, and resolves to whether `previous` had one. A change between the two
-   * states with an id leaves first. A run that stops in between keeps the old state, so no event goes under the other
-   * state's id. Any other change stores first, so an opt-out stays, and the next run leaves the id the stored state no
-   * longer has.
-   */
-  async function storeState(previous: CollectionState, next: CollectionState): Promise<boolean> {
-    const hadId = fieldsIn(previous).idKind !== undefined;
-    const isSwitch = hadId && fieldsIn(next).idKind !== undefined;
-    if (isSwitch) {
-      await leaveIdentity();
+  /** Stores a forget request for the live key. The intake refuses forgets with test keys. */
+  async function queueForget(id: string): Promise<void> {
+    if (!isTestKey(key)) {
+      await queue.addForget(id);
     }
-    await install.setState(next);
-    if (hadId && !isSwitch) {
-      await leaveIdentity();
-    }
-    return hadId;
   }
 
   /**
@@ -264,15 +249,16 @@ export function newCoreCollector({
    * this channel no longer takes as anonymous. Leaves the last id in a state without one, and drops the queue in the
    * opted_out state.
    */
-  async function settleStoredState(): Promise<void> {
-    const stored = await install.state();
-    const isUntaken = isCollectionState(stored) && !takes(stored);
+  async function settleStoredState(
+    stored: string | undefined,
+    state = stateOf(stored),
+  ): Promise<void> {
+    const isUntaken = isCollectionState(stored) && stored !== state;
     if (isUntaken) {
       await install.setState(CollectionState.Anonymous);
     }
-    const state = await currentState();
     await giveBack(
-      await outbox.discardIncompatible(
+      await queue.discardIncompatible(
         health && { key: options.key, platform: product.platform, errorCodes: healthErrorCodes },
       ),
     );
@@ -285,12 +271,15 @@ export function newCoreCollector({
       }
     }
     if (state === CollectionState.OptedOut) {
-      await giveBack(await outbox.discard());
+      await giveBack(await queue.removeAllButOptOuts());
     }
   }
 
   async function currentState(): Promise<CollectionState> {
-    const stored = await install.state();
+    return stateOf(await install.state());
+  }
+
+  function stateOf(stored: string | undefined): CollectionState {
     // A state this channel does not take, or no stored state, reads as anonymous.
     return takes(stored) ? stored : CollectionState.Anonymous;
   }
@@ -418,7 +407,7 @@ export function newCoreCollector({
   async function sendWhatIsLeft(): Promise<void> {
     await lock(async () => {
       // Startup reports a queue read failure on the next call that needs the queue.
-      if (await outbox.holdsRequests().catch(() => false)) {
+      if (await queue.holdsRequests().catch(() => false)) {
         await startOnce();
       }
     }).catch(reportError);
@@ -469,6 +458,8 @@ export function newCoreCollector({
     },
 
     setState: async (next) => {
+      const isOptOut = next === CollectionState.OptedOut;
+      const nextHasId = fieldsIn(next).idKind !== undefined;
       const change = async (): Promise<boolean> => {
         if (!takes(next)) {
           reportError(
@@ -478,40 +469,45 @@ export function newCoreCollector({
           );
           return false;
         }
-        const previous = await currentState().catch(async (error: unknown) => {
-          if (next === CollectionState.OptedOut) {
+        const stored = await install.state().catch(async (error: unknown) => {
+          if (isOptOut) {
             await install.setState(next);
-            isInstallDayKnown = false;
+            started = false;
           }
           throw error;
         });
+        const previous = stateOf(stored);
+        const hadId = fieldsIn(previous).idKind !== undefined;
         // Finish pending cleanup before a later change can send old events. A new opt-out must be stored first.
-        if (
-          fieldsIn(previous).idKind === undefined &&
-          (next !== CollectionState.OptedOut || previous === next)
-        ) {
-          await settleStoredState();
+        if (!hadId && (!isOptOut || previous === next)) {
+          await settleStoredState(stored, previous);
           // Events can wait for an id with no last id to leave.
-          await giveBack(await outbox.discardIdentified());
+          await giveBack(await queue.removeIdentified());
         }
         if (previous === next) {
           return false;
         }
-        const hadId = await storeState(previous, next);
-        if (next === CollectionState.OptedOut) {
+        // A stopped identity switch keeps the old state until cleanup succeeds. A stopped withdrawal keeps the new one.
+        if (hadId && nextHasId) {
+          await leaveIdentity();
+        }
+        await install.setState(next);
+        if (hadId && !nextHasId) {
+          await leaveIdentity();
+        }
+        if (isOptOut) {
           // Events from before the opt-out that have not gone yet never go.
-          await giveBack(await outbox.discard());
+          await giveBack(await queue.removeAllButOptOuts());
           if (!health) {
             await recordOptOut();
           }
         }
         // A new session keeps the intake from tying together events from before and after the change.
         await install.endSession();
-        return hadId || (!health && next === CollectionState.OptedOut);
+        return hadId || (!health && isOptOut);
       };
       // A user who withdraws consent does so also when the storage fails at the start.
-      const runsUnstarted = fieldsIn(next).idKind === undefined;
-      const hasRequest = await serialize(change, false, { runsUnstarted });
+      const hasRequest = await serialize(change, false, { runsUnstarted: !nextHasId });
       // The forget request and the opted_out go at once.
       if (hasRequest) {
         await flush();
@@ -529,12 +525,13 @@ export function newCoreCollector({
         return;
       }
       const hasRequest = await serialize(async () => {
+        await queueForget(id);
         // The intake deletes the id's events, so each envelope of the id gives back its marks, sent or not.
-        await giveBack(await outbox.forget(id));
+        await giveBack(await queue.removeId(id));
         // The events that wait for an id after the last user are that user's, so they go with it. The next id counts
         // as another user, so the events that wait after the forget never go under it.
         if ((await install.lastId()) === id) {
-          await giveBack(await outbox.discardIdentified());
+          await giveBack(await queue.removeIdentified());
           await install.forgetLastId();
         }
         return true;

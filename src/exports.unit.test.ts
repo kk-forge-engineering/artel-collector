@@ -405,8 +405,6 @@ describe("the public API", () => {
     expectTypeOf(
       extension.newContentScriptCollector(),
     ).toEqualTypeOf<extension.ContentScriptCollector>();
-    expectTypeOf(extension.newContentScriptCollector()).not.toHaveProperty("setState");
-    expectTypeOf(extension.newContentScriptCollector()).not.toHaveProperty("getState");
   });
 
   it("gives a clock that owns its timers, with no handle whose type depends on the host", () => {

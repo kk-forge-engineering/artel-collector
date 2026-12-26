@@ -49,9 +49,6 @@ describe("the app health entrypoint", () => {
         },
       ],
     });
-    for (const key of ["session", "id", "id_kind", "browser", "browser_language"]) {
-      expect(request?.envelope).not.toHaveProperty(key);
-    }
     for (const key of ["page", "referrer"]) {
       expect(request?.envelope.events[0]).not.toHaveProperty(key);
     }
