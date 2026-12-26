@@ -167,6 +167,58 @@ describe("a forget with a test key", () => {
 });
 
 describe("the stored forget requests", () => {
+  it("keeps a pending forget when reading the list to add another fails", async () => {
+    const harness = newHarness();
+    const readError = new Error("forget list read failed");
+    const get = harness.storage.get.bind(harness.storage);
+    let shouldFail = false;
+    harness.storage.get = async (key) => {
+      if (key === storageKey("forgets") && shouldFail) {
+        shouldFail = false;
+        throw readError;
+      }
+      return get(key);
+    };
+    harness.fetch.failNextWithNetworkError();
+    await harness.collector.forget("user-a");
+
+    shouldFail = true;
+    await harness.collector.forget("user-b");
+    await harness.settle();
+
+    expect(harness.fetch.forgets.map((forget) => forget.id)).toEqual(["user-a", "user-a"]);
+    expect(harness.errors).toEqual([readError]);
+  });
+
+  it("keeps the list when reading it to remove an answered forget fails", async () => {
+    const readError = new Error("forget list read failed");
+    let shouldFail = false;
+    const harness: ReturnType<typeof newHarness> = newHarness({
+      transport: async (body) => {
+        const answer = await harness.transport(body);
+        shouldFail = true;
+        return answer;
+      },
+    });
+    const key = storageKey("forgets");
+    const get = harness.storage.get.bind(harness.storage);
+    harness.storage.get = async (name) => {
+      if (name === key && shouldFail) {
+        shouldFail = false;
+        throw readError;
+      }
+      return get(name);
+    };
+    await harness.collector.getState();
+    await harness.storage.set(key, JSON.stringify(["user-a", "user-b"]));
+
+    await harness.collector.flush();
+
+    expect(await get(key)).toBe('["user-a","user-b"]');
+    expect(harness.fetch.forgets.map((forget) => forget.id)).toEqual(["user-a"]);
+    expect(harness.errors).toEqual([readError]);
+  });
+
   it("stores the id alone, and sends it with the channel key of the collector", async () => {
     const harness = newHarness({ getId: () => USER_ID });
     harness.fetch.failNextWithNetworkError();

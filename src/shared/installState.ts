@@ -8,7 +8,7 @@ import {
 } from "./calendar.js";
 import { LifecycleEvent, type Envelope, type UsageEvent } from "./envelope.js";
 import { newRandomId, type Random } from "./random.js";
-import type { StorageAdapter } from "./storage.js";
+import { parseStringList, type StorageAdapter } from "./storage.js";
 
 const SESSION_ID_LENGTH = 12;
 /**
@@ -98,12 +98,14 @@ export function newInstallState({
   storage,
   sessionIdleMs,
   random,
+  reportError,
 }: {
   storage: StorageAdapter;
   /** Time without events that ends a session. */
   sessionIdleMs: number;
   /** Makes the session and install ids. */
   random: Random;
+  reportError: (error: unknown) => void;
 }): InstallState {
   async function installDayOr(today: CalendarDate): Promise<CalendarDate> {
     const stored = parseDay(await storage.get(StorageKey.InstallDay));
@@ -125,15 +127,13 @@ export function newInstallState({
     }
   }
 
-  /** Returns the stored active days. A stored value that is not a list reads as no days, and only its strings count. */
+  /** Returns the stored active days. Reports malformed text and treats it as empty. */
   async function readActiveDays(): Promise<string[]> {
-    let days: unknown;
-    try {
-      days = JSON.parse((await storage.get(StorageKey.ActiveDays)) ?? "[]");
-    } catch {
-      return [];
+    const days = parseStringList(await storage.get(StorageKey.ActiveDays));
+    if (days === undefined) {
+      reportError(new Error("artel: stored active days are not a JSON list of strings"));
     }
-    return Array.isArray(days) ? days.filter((day): day is string => typeof day === "string") : [];
+    return days ?? [];
   }
 
   async function countActiveDay(day: string): Promise<void> {
@@ -145,7 +145,13 @@ export function newInstallState({
 
   /** Removes a day from the active days. The cap of 21 stops only the count of new days. */
   async function uncountActiveDay(day: string): Promise<void> {
-    const days = await readActiveDays();
+    const days = await readActiveDays().catch((error: unknown) => {
+      reportError(error);
+      return undefined;
+    });
+    if (days === undefined) {
+      return;
+    }
     await storage.set(
       StorageKey.ActiveDays,
       JSON.stringify(days.filter((candidate) => candidate !== day)),
@@ -162,16 +168,15 @@ export function newInstallState({
     for (const period of first) {
       await giveBackMark(period, day);
     }
-    // The event that took the day's first mark was the day's first event of use. Its give-back takes the day out of the count.
-    if (first.includes(Period.Day)) {
-      await uncountActiveDay(formatDay(day));
-    }
   }
 
   async function giveBackMarksOf(event: UsageEvent, version: string): Promise<void> {
     const day = parseDay(event.day);
     if (day !== undefined) {
       await giveBackFirstMarks(day, event.first ?? []);
+      if (event.first?.includes(Period.Day) === true) {
+        await uncountActiveDay(formatDay(day));
+      }
     }
     if (event.name === LifecycleEvent.Installed) {
       await storage.set(StorageKey.Installed, "");
@@ -274,11 +279,10 @@ export function newInstallState({
         if (isUse) {
           await takeFirstMarks(today, first);
         }
-        const isNewDay = first.includes(Period.Day);
-        if (isNewDay) {
+        const session = hasId ? await currentSession(timestamp) : undefined;
+        if (first.includes(Period.Day)) {
           await countActiveDay(formatDay(today));
         }
-        const session = hasId ? await currentSession(timestamp) : undefined;
         return { today, installDay, first, ...(session !== undefined && { session }) };
       } catch (error) {
         await giveBackFirstMarks(today, first);

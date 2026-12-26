@@ -292,7 +292,9 @@ describe("the app health entrypoint", () => {
         key: KEY,
         platform: "extension",
         version: "3.1.0",
-        events: [{ name: "operation", day: "2026-01-01", params: operation }],
+        events: [
+          { name: "operation", day: new Date().toISOString().slice(0, 10), params: operation },
+        ],
       };
       const qid = "0123456789abcdef";
       const body = JSON.stringify({ ...envelope, batch: qid, [field]: "not_allowed" });
@@ -313,7 +315,9 @@ describe("the app health entrypoint", () => {
       platform: "extension",
       version: "3.1.0",
       browser_language: "en",
-      events: [{ name: "operation", day: "2026-01-01", params: operation }],
+      events: [
+        { name: "operation", day: new Date().toISOString().slice(0, 10), params: operation },
+      ],
     };
     const qid = "0123456789abcdef";
     const body = JSON.stringify({ ...envelope, batch: qid });
@@ -338,7 +342,7 @@ describe("the app health entrypoint", () => {
             platform: "extension",
             version: "3.1.0",
             session: "oldsession",
-            events: [{ name: "old_event", day: "2026-01-01" }],
+            events: [{ name: "old_event", day: new Date().toISOString().slice(0, 10) }],
           },
         },
       ]),

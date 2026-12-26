@@ -103,6 +103,7 @@ export function newCoreCollector({
     storage,
     sessionIdleMs: durationOr(options.sessionIdleMinutes, SESSION_IDLE_MINUTES) * 60_000,
     random,
+    reportError,
   });
   const outbox = newOutbox({
     key: options.key,
@@ -416,7 +417,7 @@ export function newCoreCollector({
    */
   async function sendWhatIsLeft(): Promise<void> {
     await lock(async () => {
-      // A storage that fails here fails the next call too, and that call reports it once.
+      // Startup reports a queue read failure on the next call that needs the queue.
       if (await outbox.holdsRequests().catch(() => false)) {
         await startOnce();
       }
