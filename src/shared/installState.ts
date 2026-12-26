@@ -158,15 +158,12 @@ export function newInstallState({
     );
   }
 
-  async function giveBackMark(period: Period, day: CalendarDate): Promise<void> {
-    if ((await storage.get(StorageKey.firstOf(period))) === periodKey(period, day)) {
-      await storage.set(StorageKey.firstOf(period), "");
-    }
-  }
-
   async function giveBackFirstMarks(day: CalendarDate, first: readonly Period[]): Promise<void> {
     for (const period of first) {
-      await giveBackMark(period, day);
+      const key = StorageKey.firstOf(period);
+      if ((await storage.get(key)) === periodKey(period, day)) {
+        await storage.set(key, "");
+      }
     }
   }
 

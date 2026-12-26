@@ -6,16 +6,9 @@ import {
   type EventParams,
   type UsageEvent,
 } from "./envelope.js";
+import { activeDaysBucket, ageInDays, newEvent, uninstalledParams } from "./fields.js";
 import {
-  activeDaysBucket,
-  ageInDays,
-  isLanguage,
-  languageTag,
-  newEvent,
-  uninstalledParams,
-} from "./fields.js";
-import {
-  accepted,
+  acceptedLanguage,
   checkedBuild,
   isTestKey,
   isUsableId,
@@ -93,13 +86,8 @@ export function newCoreCollector({
     options.mode === Mode.Anonymous ? undefined : newBrowserReader(options.browser, reportError);
   const browserLanguage = health
     ? undefined
-    : accepted("browserLanguage", languageTag(options.browserLanguage), isLanguage, reportError);
-  const uiLanguage = accepted(
-    "uiLanguage",
-    languageTag(options.uiLanguage),
-    isLanguage,
-    reportError,
-  );
+    : acceptedLanguage("browserLanguage", options.browserLanguage, reportError);
+  const uiLanguage = acceptedLanguage("uiLanguage", options.uiLanguage, reportError);
   const install = newInstallState({
     storage,
     sessionIdleMs: durationOr(options.sessionIdleMinutes, SESSION_IDLE_MINUTES) * 60_000,

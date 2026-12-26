@@ -252,39 +252,15 @@ describe("a status that is no HTTP status", () => {
     ["1000", 1000],
     ["-1", -1],
     ["600", 600],
-    ["a string", "200"],
+    ["the string 200", "200"],
+    ["the string 204", "204"],
+    ["an object without a status", { retryAfter: "1" }],
   ])("reads %s as a failed request, reports it and sends the envelope again", async (_, status) => {
     let calls = 0;
     const harness: Harness = newHarness({
       transport: async (body) => {
         calls++;
         return calls === 1 ? fromUntypedHost<number>(status) : harness.transport(body);
-      },
-    });
-
-    await harness.collector.track("a");
-    await harness.settle();
-
-    expect(calls).toBe(2);
-    expect(harness.fetch.eventNames).toEqual(["a"]);
-    expect(harness.errors).toEqual([
-      new Error(
-        "artel: the transport answered a status that is no whole number from 0 to 599, read as 0",
-      ),
-    ]);
-  });
-});
-
-describe("an answer that carries no status", () => {
-  it.each([
-    ["a string", "204"],
-    ["an object without a status", { retryAfter: "1" }],
-  ])("reads %s as a failed request, reports it and sends the envelope again", async (_, answer) => {
-    let calls = 0;
-    const harness: Harness = newHarness({
-      transport: async (body) => {
-        calls++;
-        return calls === 1 ? fromUntypedHost<number>(answer) : harness.transport(body);
       },
     });
 

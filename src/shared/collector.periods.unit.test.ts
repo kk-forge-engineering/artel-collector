@@ -293,6 +293,7 @@ describe("marks of events a choice of the user drops", () => {
     await harness.settle();
 
     expect(harness.fetch.eventNames).toEqual(["anonymous"]);
+    expect(harness.fetch.requests[0]?.envelope).not.toHaveProperty("id");
     expect(harness.fetch.events[0]?.first).toEqual(ALL_PERIODS);
   });
 
@@ -338,6 +339,7 @@ describe("marks of events a choice of the user drops", () => {
     expect(harness.fetch.events).toEqual([
       { name: "after", day: "2026-10-30", first: ALL_PERIODS, age_days: 1, age_months: 0 },
     ]);
+    expect((await harness.collector.uninstallParams())?.active_days).toBe("1");
   });
 
   it("sends installed again after an installed that waited for an id is dropped by leaving identified", async () => {

@@ -98,24 +98,13 @@ describe("a name outside TypeScript", () => {
   circular.self = circular;
 
   it.each([
-    ["a bigint", 10n],
-    ["a symbol", Symbol("event")],
-    ["a circular object", circular],
-  ])("resolves and reports a name that is %s", async (_, name) => {
-    const harness = newHarness();
-
-    await expect(harness.collector.track(fromUntypedHost(name))).resolves.toBeUndefined();
-    expect(harness.errors).toHaveLength(1);
-  });
-
-  it.each([
     ["bigint", 10n],
     ["symbol", Symbol("event")],
     ["object", circular],
-  ])("names a name JSON cannot write by its type, %s, in the report", async (type, name) => {
+  ])("resolves and reports an unprintable event name as %s", async (type, name) => {
     const harness = newHarness();
 
-    await harness.collector.track(fromUntypedHost(name));
+    await expect(harness.collector.track(fromUntypedHost(name))).resolves.toBeUndefined();
 
     expect(harness.errors).toEqual([
       new Error(`artel: event ${type} has a name the intake does not take, so it was not tracked`),

@@ -60,8 +60,7 @@ export function detectBrowser(nav: NavigatorFields): Browser | undefined {
   }
   // This check names a Chromium browser with no brand of its own `other`, and skips its User-Agent string. Such a
   // browser copies Chrome's User-Agent string, so that string names no browser.
-  const chromiumBrands = new Set(["Chromium", ...BRANDS.map(([brand]) => brand)]);
-  if (nav.userAgentData?.brands?.some((entry) => chromiumBrands.has(entry.brand)) === true) {
+  if (nav.userAgentData?.brands?.some((entry) => entry.brand === "Chromium") === true) {
     return { name: BrowserName.Other };
   }
   if (nav.userAgent === undefined || nav.userAgent === "") {
@@ -111,14 +110,8 @@ export function copyBrowser(value: unknown): Browser | undefined {
 
 /** Returns the browser with its major version, or without one outside 1 to 999, which the intake does not take. */
 function withMajor(name: VersionedBrowserName, version: string | undefined): Browser {
-  const major = majorOf(version);
-  return major === undefined ? { name } : { name, major };
-}
-
-/** Returns the major version, or undefined when the string has none from 1 to 999, the range the intake takes. */
-function majorOf(version: string | undefined): number | undefined {
   const major = Number.parseInt(version ?? "", 10);
-  return isMajor(major) ? major : undefined;
+  return isMajor(major) ? { name, major } : { name };
 }
 
 /** Checks for a whole number from 1 to 999, the range the intake takes. */

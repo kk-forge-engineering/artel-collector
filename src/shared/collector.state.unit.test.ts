@@ -273,18 +273,6 @@ describe("the analytics state", () => {
     expect(harness.errors).toHaveLength(1);
   });
 
-  it("drops the queued events that name the user when the user leaves the identified state", async () => {
-    const harness = newHarness({ getId: () => USER_ID });
-    await harness.collector.track("identified");
-
-    await harness.collector.setState(AnalyticsState.Anonymous);
-    await harness.collector.track("anonymous");
-    await harness.settle();
-
-    expect(harness.fetch.eventNames).toEqual(["anonymous"]);
-    expect(harness.fetch.requests[0]?.envelope).not.toHaveProperty("id");
-  });
-
   it("starts a new session on each change of state", async () => {
     const harness = newHarness({ getId: () => USER_ID, state: AnalyticsState.Anonymous });
     await harness.collector.track("anonymous");
