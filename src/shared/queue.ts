@@ -110,8 +110,11 @@ interface Queue {
    * intake deletes their events too.
    */
   removeId(id: string): Promise<QueuedEnvelope[]>;
-  /** Drops the envelopes that name a user or wait to, as when the user stops being identified. */
-  removeIdentified(): Promise<QueuedEnvelope[]>;
+  /**
+   * Drops the envelopes that name a user or wait to, as when the user stops being identified. Resolves also to those
+   * that a request carried under `forgottenId`, whose events the intake deletes.
+   */
+  removeIdentified(forgottenId?: string): Promise<QueuedEnvelope[]>;
   removeAllButOptOuts(): Promise<QueuedEnvelope[]>;
   /**
    * Drops what an earlier version or another mode of the channel stored and this one may not send: an envelope with a
@@ -312,7 +315,10 @@ export function newQueue({
 
     removeId: (id) => removeWhere((item) => item.envelope.id === id),
 
-    removeIdentified: async () => unsent(await removeWhere(namesUser)),
+    removeIdentified: async (forgottenId) =>
+      (await removeWhere(namesUser)).filter(
+        (item) => item.body === undefined || item.envelope.id === forgottenId,
+      ),
 
     removeAllButOptOuts: async () => unsent(await removeWhere((item) => item.isOptOut !== true)),
     discardIncompatible: async (health) => {

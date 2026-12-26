@@ -1,6 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { AnalyticsState, Mode, type GetId, type StorageAdapter } from "./exports.js";
-import { newHarness, QUEUE_KEY, USER_ID, type Harness } from "#tests/harness.js";
+import {
+  newHarness,
+  QUEUE_KEY,
+  STATE_KEY,
+  storageKey,
+  USER_ID,
+  type Harness,
+} from "#tests/harness.js";
+
+/** Wraps `storage` so that a test can make every read or write of one key fail. */
+function newBreakableStorage(storage: StorageAdapter) {
+  const failing: { read?: string | undefined; write?: string | undefined } = {};
+  const breakable: StorageAdapter = {
+    get: async (key) => {
+      if (key === failing.read) {
+        throw new Error("read failed");
+      }
+      return storage.get(key);
+    },
+    set: async (key, value) => {
+      if (key === failing.write) {
+        throw new Error("quota");
+      }
+      await storage.set(key, value);
+    },
+  };
+  return { storage: breakable, failing };
+}
 
 /**
  * Tracks `sent` and lets it go, then tracks `before`. Then moves the user to the anonymous state while the storage
@@ -10,28 +37,19 @@ async function newHarnessAfterFailedLeave(
   channel: { getId: GetId } | { mode: Mode },
 ): Promise<Harness & { repairStorage: () => void }> {
   const harness = newHarness(channel);
-  let isQueueStuck = false;
-  const failing: StorageAdapter = {
-    get: (key) => harness.storage.get(key),
-    set: async (key, value) => {
-      if (isQueueStuck && key === QUEUE_KEY) {
-        throw new Error("quota");
-      }
-      await harness.storage.set(key, value);
-    },
-  };
-  const collector = harness.restart({ storage: failing });
+  const { storage, failing } = newBreakableStorage(harness.storage);
+  const collector = harness.restart({ storage });
   await collector.track("sent");
   await harness.settle();
   await collector.track("before");
 
-  isQueueStuck = true;
+  failing.write = QUEUE_KEY;
   await collector.setState(AnalyticsState.Anonymous);
   return {
     ...harness,
     collector,
-    restart: () => harness.restart({ storage: failing }),
-    repairStorage: () => (isQueueStuck = false),
+    restart: () => harness.restart({ storage }),
+    repairStorage: () => (failing.write = undefined),
   };
 }
 
@@ -83,25 +101,15 @@ describe("a change to anonymous that fails at the queue", () => {
 
   it("stores the anonymous state when the queue cannot be read, and sends nothing under the id after it", async () => {
     const harness = newHarness({ getId: () => USER_ID });
-    let isQueueUnreadable = false;
-    const collector = harness.restart({
-      storage: {
-        get: async (key) => {
-          if (isQueueUnreadable && key === QUEUE_KEY) {
-            throw new Error("read failed");
-          }
-          return harness.storage.get(key);
-        },
-        set: (key, value) => harness.storage.set(key, value),
-      },
-    });
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    const collector = harness.restart({ storage });
     await collector.track("sent");
     await harness.settle();
     await collector.track("before");
 
-    isQueueUnreadable = true;
+    failing.read = QUEUE_KEY;
     await collector.setState(AnalyticsState.Anonymous);
-    isQueueUnreadable = false;
+    failing.read = undefined;
     await collector.track("after");
     await harness.settle();
 
@@ -134,5 +142,102 @@ describe("a change to anonymous that fails at the queue", () => {
     await harness.collector.setState(AnalyticsState.OptedOut);
 
     expect(await harness.storage.get(QUEUE_KEY)).toBe("[]");
+  });
+
+  it("stores an opt-out that is the first call of the next run while the queue still cannot be written", async () => {
+    const harness = await newHarnessAfterFailedLeave({ getId: () => USER_ID });
+
+    const collector = harness.restart();
+    await collector.setState(AnalyticsState.OptedOut);
+    harness.repairStorage();
+    await collector.track("after");
+    await harness.settle();
+
+    expect(await collector.getState()).toBe("opted_out");
+    expect(harness.fetch.eventNames).toEqual(["sent"]);
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+  });
+});
+
+describe("a first call of a run that withdraws consent while the queue cannot be read", () => {
+  it.each([AnalyticsState.OptedOut, AnalyticsState.Anonymous])(
+    "stores the state %s",
+    async (state) => {
+      const harness = newHarness({ getId: () => USER_ID });
+      await harness.collector.track("before");
+      const { storage, failing } = newBreakableStorage(harness.storage);
+      const collector = harness.restart({ storage });
+      failing.read = QUEUE_KEY;
+
+      await collector.setState(state);
+
+      expect(await harness.storage.get(STATE_KEY)).toBe(state);
+    },
+  );
+
+  it("sends the forget at once when only the first read of the run fails", async () => {
+    const harness = newHarness({ getId: () => USER_ID });
+    await harness.collector.track("sent");
+    await harness.settle();
+    let isFirstRead = true;
+    const collector = harness.restart({
+      storage: {
+        get: async (key) => {
+          if (isFirstRead && key === storageKey("install_day")) {
+            isFirstRead = false;
+            throw new Error("read failed");
+          }
+          return harness.storage.get(key);
+        },
+        set: (key, value) => harness.storage.set(key, value),
+      },
+    });
+
+    await collector.setState(AnalyticsState.Anonymous);
+
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+  });
+});
+
+describe("a change between the two states with an id whose queue write fails", () => {
+  it.each([
+    ["names the user", USER_ID],
+    ["waits for the id", undefined],
+  ])("sends no forget before an event that %s", async (_, idBefore) => {
+    let id: string | undefined = USER_ID;
+    const harness = newHarness({ getId: () => id });
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    const collector = harness.restart({ storage });
+    await collector.track("sent");
+    await harness.settle();
+    id = idBefore;
+    await collector.track("before");
+
+    failing.write = QUEUE_KEY;
+    await collector.setState(AnalyticsState.Pseudonymous);
+    failing.write = undefined;
+    id = USER_ID;
+    await harness.settle();
+
+    expect(await collector.getState()).toBe("identified");
+    expect(harness.fetch.eventNames).toEqual(["sent", "before"]);
+    expect(harness.fetch.forgets).toEqual([]);
+  });
+
+  it("gives back the marks of the dropped events when storing the forget fails", async () => {
+    const harness = newHarness({ getId: () => USER_ID });
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    const collector = harness.restart({ storage });
+    await collector.track("before");
+
+    failing.write = storageKey("forgets");
+    await collector.setState(AnalyticsState.Pseudonymous);
+    failing.write = undefined;
+    await collector.track("after");
+    await harness.settle();
+
+    expect(harness.fetch.events).toMatchObject([
+      { name: "after", first: ["day", "week", "month", "quarter", "year"] },
+    ]);
   });
 });

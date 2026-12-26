@@ -154,11 +154,26 @@ export function newCoreCollector({
     outbox.sendSoon();
   }
 
-  function serialize<T>(operation: () => Promise<T>, fallback: T): Promise<T> {
+  /**
+   * Runs `operation` under the lock once the collector has started. Resolves to `fallback` after a failure, which it
+   * reports. With `runsUnstarted` the operation runs also when the start fails, and the next call starts again.
+   */
+  function serialize<T>(
+    operation: () => Promise<T>,
+    fallback: T,
+    { runsUnstarted = false } = {},
+  ): Promise<T> {
     // Each operation reads and writes several storage keys. The lock keeps two events from both taking the same
     // first-of-day mark.
     return lock(async () => {
-      await startOnce();
+      try {
+        await startOnce();
+      } catch (error) {
+        if (!runsUnstarted) {
+          throw error;
+        }
+        reportError(error);
+      }
       return operation();
     }).catch((error: unknown) => {
       reportError(error);
@@ -213,10 +228,11 @@ export function newCoreCollector({
    */
   async function leaveIdentity(): Promise<void> {
     const last = await install.lastId();
+    // The events go before the forget is stored. When the drop fails, no forget goes ahead of an event of the same id.
+    await giveBack(await outbox.discardIdentified(last));
     if (isUsableId(last)) {
-      await giveBack(await outbox.forget(last));
+      await outbox.forget(last);
     }
-    await giveBack(await outbox.discardIdentified());
     // The install id goes before the last id. A run that stops between them then keeps the last id, and the next run
     // leaves it again.
     await install.dropInstallId();
@@ -225,9 +241,9 @@ export function newCoreCollector({
 
   /**
    * Stores `next` and leaves the id of `previous`, and resolves to whether `previous` had one. A change between the two
-   * states with an id leaves first. A run that stops in between keeps the old state with its id forgotten, so no event
-   * goes under the other state's id. Any other change stores first, so an opt-out stays, and the next run leaves the id
-   * the stored state no longer has.
+   * states with an id leaves first. A run that stops in between keeps the old state, so no event goes under the other
+   * state's id. Any other change stores first, so an opt-out stays, and the next run leaves the id the stored state no
+   * longer has.
    */
   async function storeState(previous: CollectionState, next: CollectionState): Promise<boolean> {
     const hadId = fieldsIn(previous).idKind !== undefined;
@@ -452,7 +468,7 @@ export function newCoreCollector({
     },
 
     setState: async (next) => {
-      const hasRequest = await serialize(async () => {
+      const change = async (): Promise<boolean> => {
         if (!takes(next)) {
           reportError(
             new TypeError(
@@ -486,7 +502,10 @@ export function newCoreCollector({
         // A new session keeps the intake from tying together events from before and after the change.
         await install.endSession();
         return hadId || (!health && next === CollectionState.OptedOut);
-      }, false);
+      };
+      // A user who withdraws consent does so also when the storage fails at the start.
+      const runsUnstarted = fieldsIn(next).idKind === undefined;
+      const hasRequest = await serialize(change, false, { runsUnstarted });
       // The forget request and the opted_out go at once.
       if (hasRequest) {
         await flush();

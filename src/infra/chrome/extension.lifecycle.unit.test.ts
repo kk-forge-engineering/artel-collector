@@ -383,7 +383,7 @@ describe("uninstallPage", () => {
     expect(errors.every((error) => error instanceof TypeError)).toBe(true);
   });
 
-  it("sets the page alone when uninstallParams fails, and reports only the storage failure", async () => {
+  it("sets the page alone when uninstallParams fails, and reports only storage failures", async () => {
     const { chrome, errors, collector } = newExtensionHarness({
       isWorker: false,
       uninstallPage: UNINSTALL_PAGE,
@@ -400,6 +400,7 @@ describe("uninstallPage", () => {
     await collector.setState(AnalyticsState.OptedOut);
 
     expect(chrome.uninstallUrl).toBe(UNINSTALL_PAGE);
-    expect(errors).toEqual([new Error("storage down"), new Error("storage down")]);
+    // The start of the run, the change of state and `uninstallParams` fail.
+    expect(errors).toEqual(Array.from({ length: 3 }, () => new Error("storage down")));
   });
 });
