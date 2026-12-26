@@ -4,6 +4,7 @@
 
 - **Breaking:** `StorageAdapter` no longer has the optional `remove`. The collector uses only `get` and `set`, and writes an empty text where it removed a value. A product deletes `remove` from its own adapter.
 - An event from before an opt-out never leaves after it, also when the storage fails while the collector empties its queue. The collector checks the user's state right before each request. Until now only the app health collector did.
+- An event from before a change to `anonymous` that carries the user's id, or waits for one, never leaves once the new state is stored, also when the storage fails while the collector empties its queue. A later change back to `pseudonymous` or `identified` does not send it either.
 - On startup, the collector drops a stored envelope that has a session and no id, which versions before 0.9.0 wrote. It no longer takes the session out of such an envelope and sends it. An old session id in the storage is never sent, and the next change of state clears it.
 - `healthSetting` shows Portuguese for every Portuguese tag, such as `pt` and `pt-AO`, Chinese for `zh`, and traditional Chinese for `zh-HK`. It showed English for the tags that it did not list.
 

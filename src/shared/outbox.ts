@@ -82,7 +82,7 @@ export function newOutbox({
   transport,
   forgetTransport,
   identify,
-  isOptedOut,
+  mayLeave,
   giveBack,
   sendDelayMs,
   clock,
@@ -103,8 +103,8 @@ export function newOutbox({
    * id yet. The envelope then stays queued. It takes `lock` itself, so the outbox calls it outside the lock.
    */
   identify: () => Promise<Identity | undefined>;
-  /** Resolves to whether the user has opted out. Only an `opted_out` event leaves then. The outbox calls it under `lock`. */
-  isOptedOut: () => Promise<boolean>;
+  /** Resolves to whether the user's current state lets the envelope leave. The outbox calls it under `lock`. */
+  mayLeave: (item: QueuedEnvelope) => Promise<boolean>;
   /**
    * Gives back the marks of an envelope too old to send that no request carried. The outbox calls it under `lock`.
    */
@@ -276,16 +276,16 @@ export function newOutbox({
 
   /**
    * Starts the request of one envelope, and resolves to its answer, or to undefined when the envelope does not go: the
-   * user opted out, it waits for an id the product does not know yet, it is gone or another holder took it, or it is
-   * too old. The lock holds the state from its check until the request starts, so no event starts to leave after an
-   * opt-out.
+   * user's state no longer allows it, it waits for an id the product does not know yet, it is gone or another holder
+   * took it, or it is too old. The lock holds the state from its check until the request starts, so no event starts to
+   * leave after an opt-out, and none with an id after the user left the states with one.
    */
   async function startRequest(
     item: QueuedEnvelope,
   ): Promise<{ answer: ReturnType<typeof deliver> } | undefined> {
     const identity = item.awaitsId === true ? await identify() : undefined;
     return lock(async () => {
-      if (item.isOptOut !== true && (await isOptedOut())) {
+      if (!(await mayLeave(item))) {
         return undefined;
       }
       const sealed = await queue.seal(item.qid, leaseTerms(), identity);
