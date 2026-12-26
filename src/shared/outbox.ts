@@ -9,7 +9,6 @@ import {
   type Identity,
   type LeaseTerms,
   type QueuedEnvelope,
-  type SealedEnvelope,
 } from "./queue.js";
 import { newRandomId, type Random } from "./random.js";
 import type { StorageAdapter } from "./storage.js";
@@ -83,7 +82,7 @@ export function newOutbox({
   transport,
   forgetTransport,
   identify,
-  maySend,
+  isOptedOut,
   giveBack,
   sendDelayMs,
   clock,
@@ -104,7 +103,8 @@ export function newOutbox({
    * id yet. The envelope then stays queued. It takes `lock` itself, so the outbox calls it outside the lock.
    */
   identify: () => Promise<Identity | undefined>;
-  maySend?: (() => Promise<boolean>) | undefined;
+  /** Resolves to whether the user has opted out. Only an `opted_out` event leaves then. The outbox calls it under `lock`. */
+  isOptedOut: () => Promise<boolean>;
   /**
    * Gives back the marks of an envelope too old to send that no request carried. The outbox calls it under `lock`.
    */
@@ -211,27 +211,17 @@ export function newOutbox({
    * when the send stops goes back to the queue.
    */
   async function sendLeased(): Promise<void> {
-    const { taken, waitMs } = await lock(async () => {
-      if (maySend !== undefined && !(await maySend())) {
-        return { taken: undefined, waitMs: undefined };
-      }
+    const { waitMs, forgets, leased } = await lock(async () => {
       const wait = await retryWaitMs();
-      return {
-        waitMs: wait,
-        taken:
-          wait > 0
-            ? undefined
-            : { forgets: await queue.forgets(), leased: await queue.lease(leaseTerms()) },
-      };
+      return wait > 0
+        ? { waitMs: wait, forgets: [], leased: [] }
+        : { waitMs: 0, forgets: await queue.forgets(), leased: await queue.lease(leaseTerms()) };
     });
-    if (taken === undefined) {
+    if (waitMs > 0) {
       // The pending retry of this context sends at the end of the wait. Without one, a send of its own does.
-      if (waitMs !== undefined) {
-        sendWithin(waitMs);
-      }
+      sendWithin(waitMs);
       return;
     }
-    const { forgets, leased } = taken;
     const unsettled = new Set(leased.map((item) => item.qid));
     try {
       if (await sendForgets(forgets)) {
@@ -242,26 +232,6 @@ export function newOutbox({
         await lock(async () => queue.release(holder, [...unsettled]));
       }
     }
-  }
-
-  /**
-   * Seals the envelope for its request, or resolves to undefined when it does not go now. An envelope gone from the
-   * queue, or one another holder took, is settled. One that waits for an id the product does not know yet stays leased
-   * until the send ends.
-   */
-  async function sealIfItMayLeave(
-    item: QueuedEnvelope,
-    unsettled: Set<string>,
-  ): Promise<SealedEnvelope | undefined> {
-    const identity = item.awaitsId === true ? await identify() : undefined;
-    if (item.awaitsId === true && identity === undefined) {
-      return undefined;
-    }
-    const sealed = await lock(async () => queue.seal(item.qid, leaseTerms(), identity));
-    if (sealed === undefined) {
-      unsettled.delete(item.qid);
-    }
-    return sealed;
   }
 
   /**
@@ -305,52 +275,47 @@ export function newOutbox({
   }
 
   /**
-   * Sends the envelopes in order. The function seals and reads each one just before its request, so the request carries
-   * every event added since the lease. From the first envelope the intake cannot take now, the rest wait for a retry.
+   * Starts the request of one envelope, and resolves to its answer, or to undefined when the envelope does not go: the
+   * user opted out, it waits for an id the product does not know yet, it is gone or another holder took it, or it is
+   * too old. The lock holds the state from its check until the request starts, so no event starts to leave after an
+   * opt-out.
    */
-  async function sendInOrder(leased: QueuedEnvelope[], unsettled: Set<string>): Promise<void> {
-    const today = utcDateAt(clock.now());
-    const start = (body: string) =>
-      deliver({ body, transport, what: "an envelope", reportError, clock });
-    for (const item of leased) {
-      // Keep the health state locked from the last preference check until the request starts.
-      const healthSend =
-        maySend === undefined
-          ? undefined
-          : await lock(async () => {
-              if (!(await maySend())) {
-                return undefined;
-              }
-              const sealed = await queue.seal(item.qid, leaseTerms());
-              if (sealed === undefined) {
-                return undefined;
-              }
-              return {
-                sealed,
-                pending: sealed.envelope.events.every((event) => isRecent(event, today))
-                  ? start(sealed.body)
-                  : undefined,
-              };
-            });
-      if (maySend !== undefined && healthSend === undefined) {
-        continue;
+  async function startRequest(
+    item: QueuedEnvelope,
+  ): Promise<{ answer: ReturnType<typeof deliver> } | undefined> {
+    const identity = item.awaitsId === true ? await identify() : undefined;
+    return lock(async () => {
+      if (item.isOptOut !== true && (await isOptedOut())) {
+        return undefined;
       }
-      const sealed = healthSend?.sealed ?? (await sealIfItMayLeave(item, unsettled));
+      const sealed = await queue.seal(item.qid, leaseTerms(), identity);
       if (sealed === undefined) {
-        continue;
+        return undefined;
       }
-      // A retry uses the exact sealed body. If any event is stale, drop the whole envelope.
       const { envelope, body, isRepeat } = sealed;
+      const today = utcDateAt(clock.now());
+      // A retry uses the exact sealed body. If any event is stale, drop the whole envelope.
       if (!envelope.events.every((event) => isRecent(event, today))) {
         reportDropped(envelope.events.length);
-        await lock(async () => {
-          await queue.remove(item.qid);
-          await giveBack(isRepeat ? [] : [{ ...item, envelope }]);
-        });
-        unsettled.delete(item.qid);
+        await queue.remove(item.qid);
+        await giveBack(isRepeat ? [] : [{ ...item, envelope }]);
+        return undefined;
+      }
+      return { answer: deliver({ body, transport, what: "an envelope", reportError, clock }) };
+    });
+  }
+
+  /**
+   * Sends the envelopes in order. It seals and reads each one just before its request, so the request carries every
+   * event added since the lease. From the first envelope the intake cannot take now, the rest wait for a retry.
+   */
+  async function sendInOrder(leased: QueuedEnvelope[], unsettled: Set<string>): Promise<void> {
+    for (const item of leased) {
+      const request = await startRequest(item);
+      if (request === undefined) {
         continue;
       }
-      const { isSettled, askedWaitMs } = await (healthSend?.pending ?? start(body));
+      const { isSettled, askedWaitMs } = await request.answer;
       if (!isSettled) {
         await waitForRetry(askedWaitMs);
         return;
