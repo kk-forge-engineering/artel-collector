@@ -7,6 +7,19 @@ export interface StorageAdapter {
   set(key: string, value: string): Promise<void>;
 }
 
+/** Parses a stored list of strings. Returns undefined for malformed text, and an empty list for a missing value. */
+export function parseStringList(stored: string | undefined): string[] | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(stored ?? "[]");
+  } catch {
+    return undefined;
+  }
+  return Array.isArray(value) && value.every((item: unknown) => typeof item === "string")
+    ? value
+    : undefined;
+}
+
 /**
  * Returns storage that keeps state only while the page or worker lives. Tests use it, and so does a host with nowhere
  * to persist state.

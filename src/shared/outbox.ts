@@ -64,8 +64,11 @@ interface Outbox {
    * a test key. Resolves to all of them, since the intake deletes their events too.
    */
   forget(id: string): Promise<QueuedEnvelope[]>;
-  /** Drops the envelopes that name a user or that await an id. Resolves to those whose marks may go back. */
-  discardIdentified(): Promise<QueuedEnvelope[]>;
+  /**
+   * Drops the envelopes that name a user or that await an id. Resolves to those whose marks may go back, which with
+   * `forgottenId` are all envelopes of the id that the caller forgets next.
+   */
+  discardIdentified(forgottenId?: string): Promise<QueuedEnvelope[]>;
   discardIncompatible(health?: HealthChannel): Promise<QueuedEnvelope[]>;
   /** Resolves to whether the storage holds an envelope or a forget request to send. */
   holdsRequests(): Promise<boolean>;
@@ -348,7 +351,7 @@ export function newOutbox({
       }
       return queue.removeId(id);
     },
-    discardIdentified: () => queue.removeIdentified(),
+    discardIdentified: (forgottenId) => queue.removeIdentified(forgottenId),
     discardIncompatible: (health) => queue.discardIncompatible(health),
     holdsRequests: () => queue.holdsRequests(),
   };

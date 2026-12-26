@@ -8,7 +8,7 @@ import {
 import { isLanguage, isVersion, primaryLanguage } from "./fields.js";
 import { isHealthEvent } from "./health.js";
 import { newRandomId, type Random } from "./random.js";
-import type { StorageAdapter } from "./storage.js";
+import { parseStringList, type StorageAdapter } from "./storage.js";
 
 export const QUEUE_KEY = "queue";
 /** Names the ids of the stored forget requests, a JSON list. */
@@ -110,8 +110,11 @@ interface Queue {
    * intake deletes their events too.
    */
   removeId(id: string): Promise<QueuedEnvelope[]>;
-  /** Drops the envelopes that name a user or wait to, as when the user stops being identified. */
-  removeIdentified(): Promise<QueuedEnvelope[]>;
+  /**
+   * Drops the envelopes that name a user or wait to, as when the user stops being identified. Resolves also to those
+   * that a request carried under `forgottenId`, whose events the intake deletes.
+   */
+  removeIdentified(forgottenId?: string): Promise<QueuedEnvelope[]>;
   removeAllButOptOuts(): Promise<QueuedEnvelope[]>;
   /**
    * Drops what an earlier version or another mode of the channel stored and this one may not send: an envelope with a
@@ -123,7 +126,7 @@ interface Queue {
   /** Resolves to the ids of the stored forget requests, oldest first. */
   forgets(): Promise<string[]>;
   removeForget(id: string): Promise<void>;
-  /** Resolves to whether the storage holds an envelope or a forget request. Writes and reports nothing. */
+  /** Checks for pending requests without changing storage. Reports a failed read of forget requests. */
   holdsRequests(): Promise<boolean>;
 }
 
@@ -192,17 +195,13 @@ export function newQueue({
     return { kept: items.filter((item) => !gone.has(item)), dropped: unsent(dropped) };
   }
 
-  /** Returns the stored forget requests. A value that is no JSON list reads as none, and only its strings count. */
+  /** Returns the stored forget requests. Reports malformed text and treats it as empty. */
   async function readForgets(): Promise<string[]> {
-    let bodies: unknown;
-    try {
-      bodies = JSON.parse((await storage.get(FORGETS_KEY)) ?? "[]");
-    } catch {
-      return [];
+    const ids = parseStringList(await storage.get(FORGETS_KEY));
+    if (ids === undefined) {
+      reportError(new Error("artel: stored forget requests are not a JSON list of strings"));
     }
-    return Array.isArray(bodies)
-      ? bodies.filter((body): body is string => typeof body === "string")
-      : [];
+    return ids ?? [];
   }
 
   async function writeForgets(ids: string[]): Promise<void> {
@@ -312,16 +311,20 @@ export function newQueue({
 
     removeId: (id) => removeWhere((item) => item.envelope.id === id),
 
-    removeIdentified: async () => unsent(await removeWhere(namesUser)),
+    removeIdentified: async (forgottenId) =>
+      (await removeWhere(namesUser)).filter(
+        (item) => item.body === undefined || item.envelope.id === forgottenId,
+      ),
 
     removeAllButOptOuts: async () => unsent(await removeWhere((item) => item.isOptOut !== true)),
     discardIncompatible: async (health) => {
+      const hasForgets = health !== undefined && (await readForgets()).length > 0;
       const dropped = await removeWhere((item) =>
         health === undefined
           ? item.envelope.id === undefined && item.envelope.session !== undefined
           : !isHealthEnvelope(item, health),
       );
-      if (health !== undefined && (await readForgets()).length > 0) {
+      if (hasForgets) {
         await writeForgets([]);
       }
       return unsent(dropped);
@@ -335,9 +338,16 @@ export function newQueue({
     },
 
     forgets: readForgets,
-    holdsRequests: async () =>
-      (parseQueue(await storage.get(QUEUE_KEY))?.length ?? 0) > 0 ||
-      (await readForgets()).length > 0,
+    holdsRequests: async () => {
+      if ((parseQueue(await storage.get(QUEUE_KEY))?.length ?? 0) > 0) {
+        return true;
+      }
+      const stored = await storage.get(FORGETS_KEY).catch((error: unknown) => {
+        reportError(error);
+        return undefined;
+      });
+      return parseStringList(stored)?.length !== 0;
+    },
 
     removeForget: async (id) =>
       writeForgets((await readForgets()).filter((stored) => stored !== id)),
@@ -428,7 +438,7 @@ function isHealthEnvelope(
       (isLanguage(envelope.ui_language) &&
         envelope.ui_language === primaryLanguage(envelope.ui_language))) &&
     Object.keys(envelope).every((name) =>
-      ["key", "platform", "version", "ui_language", "events", "batch"].includes(name),
+      ["key", "platform", "version", "ui_language", "events"].includes(name),
     ) &&
     envelope.events.length > 0 &&
     envelope.events.every((event) => isHealthEvent(event, errorCodes)) &&

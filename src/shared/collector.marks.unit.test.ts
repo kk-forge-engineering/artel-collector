@@ -244,6 +244,42 @@ describe("marks of events the collector drops", () => {
 });
 
 describe("active days", () => {
+  it("keeps earlier active days when reading the list to count a new day fails", async () => {
+    const harness = newHarness();
+    const readError = new Error("active days read failed");
+    const get = harness.storage.get.bind(harness.storage);
+    let shouldFail = false;
+    harness.storage.get = async (key) => {
+      if (key === storageKey("active_days") && shouldFail) {
+        shouldFail = false;
+        throw readError;
+      }
+      return get(key);
+    };
+    harness.clock.setLocal("2026-10-28T10:00:00");
+    await harness.collector.track("first_day");
+    await harness.collector.flush();
+    harness.clock.setLocal("2026-10-29T10:00:00");
+    await harness.collector.track("second_day");
+    harness.clock.setLocal("2026-10-30T10:00:00");
+
+    shouldFail = true;
+    await harness.collector.track("failed_day");
+    await harness.collector.flush();
+
+    expect((await harness.collector.uninstallParams())?.active_days).toBe("2-5");
+    expect(harness.fetch.eventNames).toEqual(["first_day", "second_day"]);
+    expect(harness.errors).toEqual([readError]);
+
+    await harness.collector.track("later_that_day");
+    await harness.collector.flush();
+
+    expect(harness.fetch.events.at(-1)).toMatchObject({
+      name: "later_that_day",
+      first: ["day"],
+    });
+  });
+
   it("counts one active day when only one day ever had an event sent, after events of two days were dropped", async () => {
     const harness = newHarness({ getId: () => undefined });
     harness.clock.setLocal("2026-10-29T10:00:00");

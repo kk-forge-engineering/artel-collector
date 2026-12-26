@@ -201,7 +201,7 @@ export interface Collector<M extends Mode = Mode> {
    * except an earlier `opted_out`, and sends one `opted_out`, at once or at the end of a retry wait that is running.
    * Switching from `pseudonymous` or `identified` forgets the last id, as `forget` does, and drops the queued events
    * that wait for an id. Switching from `pseudonymous` also deletes the install id. A dropped event that no request
-   * carried gives back its marks. The same state again does nothing.
+   * carried gives back its marks. Setting the same state again can finish cleanup that a storage failure interrupted.
    */
   setState(state: StateOf<M>): Promise<void>;
   /**
