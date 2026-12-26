@@ -15,7 +15,13 @@ const english = {
   linkText: "Privacy policy",
 };
 
-/** Holds the translations by the language tag that `chrome.i18n.getUILanguage()` returns. */
+const traditionalChinese = {
+  label: "傳送應用程式運作狀況報告",
+  text: "匿名報告會說明功能是否正常運作，協助我們修正問題。",
+  linkText: "隱私權政策",
+};
+
+/** Holds the translations by language tag. A tag without its own takes those of its primary language, such as `pt`. */
 const texts: Record<string, Omit<HealthSetting, "linkUrl">> = {
   am: {
     label: "የመተግበሪያ አሠራር ሪፖርቶችን ይላኩ",
@@ -188,7 +194,7 @@ const texts: Record<string, Omit<HealthSetting, "linkUrl">> = {
     text: "Anonimowe raporty pokazują, czy funkcje działają, i pomagają nam rozwiązywać problemy.",
     linkText: "Polityka prywatności",
   },
-  "pt-BR": {
+  pt: {
     label: "Enviar relatórios de funcionamento",
     text: "Relatórios anônimos mostram se os recursos funcionam e nos ajudam a corrigir problemas.",
     linkText: "Política de privacidade",
@@ -263,16 +269,13 @@ const texts: Record<string, Omit<HealthSetting, "linkUrl">> = {
     text: "Báo cáo ẩn danh cho biết các tính năng có hoạt động hay không, giúp chúng tôi khắc phục sự cố.",
     linkText: "Chính sách bảo mật",
   },
-  "zh-CN": {
+  zh: {
     label: "发送应用运行状况报告",
     text: "这些匿名报告会说明功能是否正常运行，帮助我们修复问题。",
     linkText: "隐私权政策",
   },
-  "zh-TW": {
-    label: "傳送應用程式運作狀況報告",
-    text: "匿名報告會說明功能是否正常運作，協助我們修正問題。",
-    linkText: "隱私權政策",
-  },
+  "zh-HK": traditionalChinese,
+  "zh-TW": traditionalChinese,
 };
 
 /**

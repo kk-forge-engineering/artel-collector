@@ -66,7 +66,7 @@ interface CoreCollectorOptions {
    */
   onNewDay?: () => void;
   /**
-   * Makes the collector send only app health reports, with error codes from this list. The caller passes the mode
+   * Makes the collector send only the events of the app health mode, with error codes from this list. The caller passes the mode
    * anonymous.
    */
   health?: { errorCodes: readonly string[] } | undefined;
@@ -268,8 +268,7 @@ export function newCoreCollector({
 
   async function currentState(): Promise<CollectionState> {
     const stored = await install.state();
-    // The function reads a state this channel does not take as anonymous. Such a state stays after the product changes
-    // its mode.
+    // A state this channel does not take, or no stored state, reads as anonymous.
     return takes(stored) ? stored : CollectionState.Anonymous;
   }
 
@@ -277,9 +276,9 @@ export function newCoreCollector({
     return channelTakes(mode, state);
   }
 
-  /** Resolves to what the current state, or `state`, sends. */
-  async function currentFields(state?: CollectionState): Promise<StateFields> {
-    return fieldsIn(state ?? (await currentState()));
+  /** Resolves to what the current state sends. */
+  async function currentFields(): Promise<StateFields> {
+    return fieldsIn(await currentState());
   }
 
   function fieldsIn(state: CollectionState): StateFields {
@@ -374,8 +373,7 @@ export function newCoreCollector({
    * takes it.
    */
   async function recordOptOut(): Promise<void> {
-    await install.endSession();
-    const fields = await currentFields(CollectionState.OptedOut);
+    const fields = fieldsIn(CollectionState.OptedOut);
     const dropped = await outbox.add(
       { key: options.key, ...fields.product },
       { name: LifecycleEvent.OptedOut, day: formatDay(localDateAt(clock.now())) },

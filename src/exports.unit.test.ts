@@ -23,9 +23,17 @@ import type {
   UninstallParams,
 } from "./shared/exports.js";
 import * as infra from "./infra/exports.js";
-import type { DesktopCollectorOptions, WebCollectorOptions } from "./infra/exports.js";
+import type {
+  DesktopCollectorOptions,
+  DesktopHealthOptions,
+  HealthCollector,
+  HealthOperation,
+  WebCollectorOptions,
+} from "./infra/exports.js";
 import * as extension from "./infra/chrome/exports.js";
 import * as health from "./infra/chrome/health.js";
+import type { HealthContentScriptCollector, HealthOptions } from "./infra/chrome/health.js";
+import type { HealthSetting } from "./shared/healthSetting.js";
 import * as setting from "./shared/healthSetting.js";
 import type { ExtensionCollectorOptions } from "./infra/chrome/exports.js";
 import * as testing from "./testing/exports.js";
@@ -94,9 +102,15 @@ describe("the public API", () => {
         CommonOptions,
         Delivery,
         DesktopCollectorOptions,
+        DesktopHealthOptions,
         EventParams,
         ExtensionCollectorOptions,
         GetId,
+        HealthCollector,
+        HealthContentScriptCollector,
+        HealthOperation,
+        HealthOptions,
+        HealthSetting,
         Lock,
         ModeOptions,
         NavigatorFields,

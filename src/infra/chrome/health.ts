@@ -1,5 +1,5 @@
 import { Mode } from "../../shared/collectorTypes.js";
-import { isHealthOperation, OPERATION, type HealthOperation } from "../../shared/health.js";
+import { isHealthOperation, OPERATION } from "../../shared/health.js";
 import {
   toHealthCollector,
   healthEndpoint,
@@ -18,9 +18,7 @@ export interface HealthOptions extends CommonHealthOptions {
   uninstallPage?: string;
 }
 
-export interface HealthContentScriptCollector {
-  record(operation: HealthOperation): Promise<void>;
-}
+export type HealthContentScriptCollector = Pick<HealthCollector, "record">;
 
 /** Builds the collector in a trusted extension page or at the top level of the service worker. */
 export function newHealthCollector({

@@ -25,18 +25,22 @@ export function newMemoryStorage(): StorageAdapter {
   };
 }
 
+/** Returns the key that a channel's value `name` has in the storage. */
+export function channelStorageKey(key: string, name: string): string {
+  return `artel.${key}.${name}`;
+}
+
 /**
  * Returns `storage` with each name stored under `artel.<key>.<name>`. Then collectors of different channel keys over
  * one storage share no state, and none drops the queued envelopes of another.
  */
 export function newChannelStorage(storage: StorageAdapter, key: string): StorageAdapter {
-  const prefix = `artel.${key}.`;
   return {
-    get: (name) => storage.get(prefix + name),
-    set: (name, value) => storage.set(prefix + name, value),
+    get: (name) => storage.get(channelStorageKey(key, name)),
+    set: (name, value) => storage.set(channelStorageKey(key, name), value),
     ...(storage.remove !== undefined && {
       remove: async (name: string) => {
-        await storage.remove?.(prefix + name);
+        await storage.remove?.(channelStorageKey(key, name));
       },
     }),
   };

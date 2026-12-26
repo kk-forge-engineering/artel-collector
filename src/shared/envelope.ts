@@ -85,7 +85,5 @@ export interface Envelope {
   id?: string;
   /** Present exactly when `id` is. The intake keeps the id only when its kind is within the channel's mode. */
   id_kind?: IdKind;
-  /** Stays the same on each retry of this envelope. The intake keeps it once. */
-  batch?: string;
   events: UsageEvent[];
 }

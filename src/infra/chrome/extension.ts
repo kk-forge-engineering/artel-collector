@@ -17,7 +17,7 @@ import { checkEvent } from "../../shared/eventCheck.js";
 import { reportTo } from "../../shared/hostInput.js";
 import { parseQueue, QUEUE_KEY, type QueuedEnvelope } from "../../shared/queue.js";
 import { newThrottle, throttleOf } from "../../shared/throttle.js";
-import type { StorageAdapter } from "../../shared/storage.js";
+import { channelStorageKey, type StorageAdapter } from "../../shared/storage.js";
 import { newWebLock } from "../web.js";
 
 const FORWARD_TYPE = "artel.track";
@@ -109,10 +109,15 @@ export function newExtensionCollectorOn(
   refreshUninstallPage = refresh;
   if (isWorker) {
     if (isHealth) {
-      void setHealthUninstallPage(options.uninstallPage, options.onError);
+      const { version } = chromeApi().runtime.getManifest();
+      void setUninstallUrl(
+        options.uninstallPage,
+        { version, source: "uninstall" },
+        options.onError,
+      );
     }
     listenAsWorker(collectorWithUninstallPage, {
-      queueKey: `artel.${options.key}.${QUEUE_KEY}`,
+      queueKey: channelStorageKey(options.key, QUEUE_KEY),
       sendDelayMs: sendDelayMsOf(options),
       clock: options.clock ?? systemClock,
       onError: options.onError,
@@ -229,7 +234,7 @@ function addsEvents({ oldValue, newValue }: { oldValue?: unknown; newValue?: unk
   );
 }
 
-/** Tells whether the caller runs in the extension's service worker, the one context that may set the access level. */
+/** Tells whether the caller runs in the extension's service worker. */
 function isServiceWorker(): boolean {
   const scope: unknown = Reflect.get(globalThis, "ServiceWorkerGlobalScope");
   return typeof scope === "function" && globalThis instanceof scope;
@@ -254,25 +259,6 @@ async function closeToContentScripts(
   } catch (error) {
     reportTo(onError, error);
     return false;
-  }
-}
-
-async function setHealthUninstallPage(
-  page: string | undefined,
-  onError: ((error: Error) => void) | undefined,
-): Promise<void> {
-  try {
-    const { runtime } = chromeApi();
-    if (page === undefined) {
-      await runtime.setUninstallURL("");
-      return;
-    }
-    const url = new URL(page);
-    url.searchParams.set("version", runtime.getManifest().version);
-    url.searchParams.set("source", "uninstall");
-    await runtime.setUninstallURL(url.href);
-  } catch (error) {
-    reportTo(onError, error);
   }
 }
 
@@ -412,15 +398,20 @@ function acceptForwarded(
 }
 
 /**
- * Sets the uninstall page to `pageUrl` with `params` added to its query, or to `pageUrl` alone without them. It
- * resolves and never rejects: a failure, such as a `pageUrl` that is not a URL, goes to `onError`.
+ * Sets the uninstall page to `pageUrl` with `params` added to its query, or to `pageUrl` alone without them. Without a
+ * `pageUrl` it clears the page. It resolves and never rejects: a failure, such as a `pageUrl` that is not a URL, goes
+ * to `onError`.
  */
 async function setUninstallUrl(
-  pageUrl: string,
-  params: UninstallParams | undefined,
+  pageUrl: string | undefined,
+  params: object | undefined,
   onError: ((error: Error) => void) | undefined,
 ): Promise<void> {
   try {
+    if (pageUrl === undefined) {
+      await chromeApi().runtime.setUninstallURL("");
+      return;
+    }
     // oxlint-disable-next-line no-new -- The constructor throws for a page that is not a URL. The page goes as written.
     new URL(pageUrl);
     await chromeApi().runtime.setUninstallURL(withQueryAdded(pageUrl, params));
@@ -433,7 +424,7 @@ async function setUninstallUrl(
  * Returns `pageUrl` with `params` added at the end of its query, before any fragment. The page's own query stays as
  * written, since a page may read it in a form that `URLSearchParams` would write another way.
  */
-function withQueryAdded(pageUrl: string, params: UninstallParams | undefined): string {
+function withQueryAdded(pageUrl: string, params: object | undefined): string {
   const query = new URLSearchParams(
     Object.entries(params ?? {}).map(([name, value]) => [name, String(value)]),
   ).toString();
