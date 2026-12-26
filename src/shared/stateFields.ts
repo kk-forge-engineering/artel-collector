@@ -1,4 +1,4 @@
-import { CollectionState, Mode } from "./collectorTypes.js";
+import { CollectionState, type Mode } from "./collectorTypes.js";
 import { Platform, type Envelope, type IdKind } from "./envelope.js";
 import { primaryLanguage } from "./fields.js";
 
@@ -28,11 +28,6 @@ export interface StateFields {
 }
 
 /** Ranks the modes and the states by what they reveal of a user. A mode takes the states of a rank up to its own. */
-const MODE_RANKS = new Map<unknown, number>([
-  [Mode.Anonymous, 0],
-  [Mode.Pseudonymous, 1],
-  [Mode.Identified, 2],
-]);
 const STATE_RANKS = new Map<unknown, number>([
   [CollectionState.OptedOut, 0],
   [CollectionState.Anonymous, 0],
@@ -46,7 +41,7 @@ export function isCollectionState(value: unknown): value is CollectionState {
 
 /** Tells whether a channel of `mode` takes `state`: a state up to its mode. A mode that does not exist is anonymous. */
 export function channelTakes(mode: Mode, state: unknown): state is CollectionState {
-  return (STATE_RANKS.get(state) ?? Number.POSITIVE_INFINITY) <= (MODE_RANKS.get(mode) ?? 0);
+  return (STATE_RANKS.get(state) ?? Number.POSITIVE_INFINITY) <= (STATE_RANKS.get(mode) ?? 0);
 }
 
 /** Returns whether events of this build may carry a page, which the intake keeps only from a site channel. */

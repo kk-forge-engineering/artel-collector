@@ -170,12 +170,9 @@ export function newQueue({
   } {
     const optOuts = items.filter((item) => item.isOptOut === true);
     const others = items.filter((item) => item.isOptOut !== true);
-    const droppedOptOuts = optOuts.slice(0, Math.max(0, optOuts.length - MAX_QUEUED_OPT_OUTS));
-    const keptOptOuts = optOuts.length - droppedOptOuts.length;
-    const dropped = others.slice(
-      0,
-      Math.max(0, others.length - Math.max(0, MAX_QUEUED_ENVELOPES - keptOptOuts)),
-    );
+    const droppedOptOuts = optOuts.slice(0, -MAX_QUEUED_OPT_OUTS);
+    const capacity = MAX_QUEUED_ENVELOPES - Math.min(optOuts.length, MAX_QUEUED_OPT_OUTS);
+    const dropped = others.slice(0, -capacity);
     if (droppedOptOuts.length > 0) {
       reportError(
         new Error(

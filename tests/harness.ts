@@ -1,5 +1,5 @@
 import {
-  AnalyticsState,
+  type AnalyticsState,
   Mode,
   newMemoryStorage,
   Platform,
@@ -135,7 +135,7 @@ export function newHarness(overrides: HarnessOverrides = {}): Harness {
   };
   // The harness writes this state once, before the first collector. A restart reads what the storage holds by then and
   // ignores a `state` override.
-  const defaultState = defaultStateOf(modeWithId(overrides.mode, overrides.getId)?.mode);
+  const defaultState = modeWithId(overrides.mode, overrides.getId)?.mode;
   const initialState = "state" in overrides ? overrides.state : defaultState;
   if (initialState !== undefined) {
     // The memory storage writes at once, before the collector reads anything.
@@ -160,14 +160,6 @@ function modeWithId(
     return { mode: Mode.Identified, getId };
   }
   return mode === Mode.Pseudonymous ? { mode } : undefined;
-}
-
-/** Returns the state a user of a channel of `mode` starts in: the state of the channel's id, or none stored. */
-function defaultStateOf(mode: Mode | undefined): AnalyticsState | undefined {
-  if (mode === Mode.Identified) {
-    return AnalyticsState.Identified;
-  }
-  return mode === Mode.Pseudonymous ? AnalyticsState.Pseudonymous : undefined;
 }
 
 function isEnvelopeBody(body: string): boolean {
