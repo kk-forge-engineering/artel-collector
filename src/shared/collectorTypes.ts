@@ -197,17 +197,15 @@ export interface Collector<M extends Mode = Mode> {
    */
   updated(): Promise<void>;
   /**
-   * Stores the user's collection state. Leaving a state with an id ends its session. Switching to `opted_out` drops
-   * pending ordinary events and sends one `opted_out`, at once or at the end of a retry wait that is running.
-   * Switching from `pseudonymous` or `identified` forgets the last id, as `forget` does, and drops the queued events
-   * that wait for an id. Switching from `pseudonymous` also deletes the install id. A dropped event that no request
-   * carried gives back its marks if cleanup completes. A storage failure or a stopped run can leave a mark taken.
-   * Setting the same state again can finish cleanup that a storage failure interrupted.
+   * Stores the user's collection state. Leaving a state with an id ends its session, forgets the last id,
+   * drops events that carry or await an id, and deletes the install id. Opting out drops ordinary events.
+   * If the queue can be written, one `opted_out` goes at once or after a pending retry wait.
+   * Cleanup gives back marks of unsent drops. Setting the same state again can finish interrupted cleanup.
    */
   setState(state: StateOf<M>): Promise<void>;
   /**
-   * Resolves to the stored state, `anonymous` until the user chose. If reading the state fails, reports the failure to
-   * `onError` and resolves to `anonymous`.
+   * Resolves to the stored state, `anonymous` until the user chose. A storage failure resolves to `anonymous` too,
+   * whatever the user chose, and goes to `onError`.
    */
   getState(): Promise<CollectionState>;
   /**

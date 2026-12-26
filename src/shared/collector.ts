@@ -267,6 +267,7 @@ export function newCoreCollector({
     if (isUntaken || hadId || (await install.lastId()) !== undefined) {
       if (health) {
         await install.dropInstallId();
+        await install.endSession();
         await install.setLastId("");
       } else {
         await leaveIdentity();
@@ -279,6 +280,10 @@ export function newCoreCollector({
     }
   }
 
+  async function currentState(): Promise<CollectionState> {
+    return stateOf(await install.state());
+  }
+
   function stateOf(stored: string | undefined): CollectionState {
     // A state this channel does not take, or no stored state, reads as anonymous.
     return channelTakes(mode, stored) ? stored : CollectionState.Anonymous;
@@ -286,7 +291,7 @@ export function newCoreCollector({
 
   /** Resolves to what the current state sends. */
   async function currentFields(): Promise<StateFields> {
-    return fieldsIn(stateOf(await install.state()));
+    return fieldsIn(await currentState());
   }
 
   function fieldsIn(state: CollectionState): StateFields {
@@ -477,6 +482,7 @@ export function newCoreCollector({
         // Finish pending cleanup before a later change can send old events. A new opt-out must be stored first.
         if (!hadId && (!isOptOut || previous === next)) {
           await settleStoredState(stored);
+          outbox.sendSoon();
         }
         if (previous === next) {
           return false;
@@ -500,15 +506,7 @@ export function newCoreCollector({
       return hasRequest ? flush() : undefined;
     },
 
-    getState: () =>
-      lock(async () => {
-        const state = stateOf(await install.state());
-        await startOnce().catch(reportError);
-        return state;
-      }).catch((error: unknown) => {
-        reportError(error);
-        return CollectionState.Anonymous;
-      }),
+    getState: () => serialize(currentState, CollectionState.Anonymous),
 
     flush,
 

@@ -252,11 +252,9 @@ export function newOutbox({
   }
 
   /**
-   * Starts the request of one envelope, and resolves to its answer, or to undefined when the envelope does not go: the
-   * user's state no longer allows it, it waits for an id the product does not know yet, it is gone or another holder
-   * took it, or it is too old. The lock holds the state from its check until the request starts. A stored opt-out
-   * blocks ordinary event requests and allows a queued `opted_out`. A stored `anonymous` blocks envelopes that carry
-   * or await an id. Forget requests bypass this check.
+   * Starts an envelope request or resolves to undefined when the envelope cannot go.
+   * The lock keeps the state from changing between its check and the start of the request.
+   * Forget requests bypass the check.
    */
   async function startRequest(
     item: QueuedEnvelope,

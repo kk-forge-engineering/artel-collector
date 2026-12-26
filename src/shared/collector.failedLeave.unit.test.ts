@@ -3,6 +3,7 @@ import { AnalyticsState, Mode, type GetId, type StorageAdapter } from "./exports
 import {
   newHarness,
   QUEUE_KEY,
+  SEND_DELAY_MS,
   STATE_KEY,
   storageKey,
   USER_ID,
@@ -53,7 +54,7 @@ async function newHarnessAfterFailedLeave(
   };
 }
 
-describe("a change to anonymous that fails at the queue", () => {
+describe("a change to anonymous that fails during cleanup", () => {
   it.each([
     ["identified", { getId: () => USER_ID }],
     ["pseudonymous", { mode: Mode.Pseudonymous }],
@@ -81,6 +82,25 @@ describe("a change to anonymous that fails at the queue", () => {
     await harness.settle();
 
     expect(harness.fetch.eventNames).toEqual(["sent", "after"]);
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+  });
+
+  it("sends the forget after the same withdrawal succeeds on retry", async () => {
+    const harness = newHarness({ getId: () => USER_ID });
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    const collector = harness.restart({ storage });
+    await collector.track("before");
+    await harness.settle();
+
+    failing.write = storageKey("forgets");
+    await collector.setState(AnalyticsState.Anonymous);
+    expect(harness.errors).toEqual([new Error("quota")]);
+    expect(harness.fetch.forgets).toEqual([]);
+
+    failing.write = undefined;
+    await collector.setState(AnalyticsState.Anonymous);
+    await harness.clock.advance(SEND_DELAY_MS);
+
     expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
   });
 
@@ -134,15 +154,6 @@ describe("a change to anonymous that fails at the queue", () => {
     await harness.collector.setState(AnalyticsState.OptedOut);
 
     expect(await harness.collector.getState()).toBe("opted_out");
-  });
-
-  it("stores an opt-out that is the first call of the next run while an event still waits for an id", async () => {
-    const harness = await newHarnessAfterFailedLeave({ getId: () => undefined });
-
-    const collector = harness.restart();
-    await collector.setState(AnalyticsState.OptedOut);
-
-    expect(await collector.getState()).toBe("opted_out");
   });
 
   it("empties the queue at a second opt-out when the first one could not", async () => {

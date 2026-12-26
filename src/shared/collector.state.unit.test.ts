@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { AnalyticsState, type StorageAdapter } from "./exports.js";
 import { fromUntypedHost } from "#tests/untypedHost.js";
-import { KEY, newHarness, QUEUE_KEY, STATE_KEY, USER_ID, VERSION } from "#tests/harness.js";
+import {
+  KEY,
+  newHarness,
+  QUEUE_KEY,
+  STATE_KEY,
+  storageKey,
+  USER_ID,
+  VERSION,
+} from "#tests/harness.js";
 
 describe("the analytics state", () => {
   it("starts anonymous", async () => {
@@ -404,6 +412,22 @@ describe("the opted_out state, further", () => {
 });
 
 describe("getState over a failing storage", () => {
+  it("resolves to anonymous when startup cannot read the install day", async () => {
+    const harness = newHarness({ state: AnalyticsState.OptedOut });
+    const collector = harness.restart({
+      storage: {
+        get: (key) =>
+          key === storageKey("install_day")
+            ? Promise.reject(new Error("install day unavailable"))
+            : harness.storage.get(key),
+        set: (key, value) => harness.storage.set(key, value),
+      },
+    });
+
+    expect(await collector.getState()).toBe(AnalyticsState.Anonymous);
+    expect(harness.errors).toEqual([new Error("install day unavailable")]);
+  });
+
   it("resolves to anonymous and reports the failure", async () => {
     const storage: StorageAdapter = {
       get: () => Promise.reject(new Error("storage gone")),
