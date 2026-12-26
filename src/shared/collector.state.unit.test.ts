@@ -122,6 +122,37 @@ describe("the analytics state", () => {
     expect(harness.errors).toEqual([new Error("quota")]);
   });
 
+  it("sends no event from before the opt-out when emptying the queue fails, also after a later opt-in", async () => {
+    const harness = newHarness();
+    let isQueueStuck = false;
+    const failing: StorageAdapter = {
+      get: (key) => harness.storage.get(key),
+      set: async (key, value) => {
+        if (isQueueStuck && key === QUEUE_KEY) {
+          throw new Error("quota");
+        }
+        await harness.storage.set(key, value);
+      },
+    };
+    const collector = harness.restart({ storage: failing });
+    await collector.track("sent");
+    await harness.settle();
+    await collector.track("before");
+
+    isQueueStuck = true;
+    await collector.setState(AnalyticsState.OptedOut);
+    isQueueStuck = false;
+    await harness.settle();
+    await collector.flush();
+    expect(await collector.getState()).toBe("opted_out");
+    expect(harness.fetch.eventNames).toEqual(["sent"]);
+
+    await collector.setState(AnalyticsState.Anonymous);
+    await collector.track("after");
+    await harness.settle();
+    expect(harness.fetch.eventNames).toEqual(["sent", "after"]);
+  });
+
   it("sends opted_out when the queue it drops holds an event whose day does not parse", async () => {
     const harness = newHarness();
     const event = { name: "a", day: "not a day", first: ["day"] };

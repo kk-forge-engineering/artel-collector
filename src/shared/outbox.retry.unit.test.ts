@@ -316,6 +316,40 @@ describe("failures", () => {
     expect(sent).toEqual(["a", "opted_out"]);
   });
 
+  it("stops a send in progress after an opt-out that could not drop the queue", async () => {
+    const sent: string[] = [];
+    let other: Collector | undefined;
+    let isQueueStuck = false;
+    const harness = newHarness({
+      transport: async (body) => {
+        sent.push(...eventNamesIn(body));
+        isQueueStuck = true;
+        await other?.setState(AnalyticsState.OptedOut);
+        isQueueStuck = false;
+        return 204;
+      },
+    });
+    other = harness.restart({
+      storage: {
+        get: (key) => harness.storage.get(key),
+        set: async (key, value) => {
+          if (isQueueStuck && key === QUEUE_KEY) {
+            throw new Error("quota");
+          }
+          await harness.storage.set(key, value);
+        },
+      },
+    });
+    await harness.collector.track("a");
+    harness.clock.jumpMinutes(11);
+    await harness.restart({ version: "4.2.1" }).track("b");
+
+    await harness.collector.flush();
+    await harness.clock.advance(MAX_RETRY_DELAY_MS);
+
+    expect(sent).toEqual(["a"]);
+  });
+
   it("resolves forget only after a request already on its way with that id has ended", async () => {
     let answer: (() => void) | undefined;
     const harness = newHarness({

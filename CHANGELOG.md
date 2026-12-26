@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- An event from before an opt-out never leaves after it, also when the storage fails while the collector empties its queue. The collector checks the user's state right before each request. Until now only the app health collector did.
+
 ## 0.11.0
 
 - `newDesktopHealthCollector` from `@kk-forge/artel-collector/infra` sends app health reports from a desktop app whose Artel channel is in health mode. Keep the channel key when a channel changes to health, so the stored reporting preference carries over. Nothing changes for extensions.

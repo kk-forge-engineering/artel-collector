@@ -112,9 +112,7 @@ export function newCoreCollector({
     // The current state decides the id, so an envelope names no user once the state has left the one it was recorded
     // in. The state can change in this or another context after the lease.
     identify: () => lock(async () => identityIn(await currentFields())),
-    maySend: health
-      ? async () => isInstallDayKnown && (await currentState()) !== CollectionState.OptedOut
-      : undefined,
+    isOptedOut: async () => (await currentState()) === CollectionState.OptedOut,
     giveBack: (items) => giveBack(items),
     sendDelayMs: sendDelayMsOf(options),
     clock,
@@ -463,7 +461,8 @@ export function newCoreCollector({
           return false;
         }
         const previous = await currentState();
-        if (health && previous === CollectionState.OptedOut) {
+        // Drops the events that stayed because an opt-out could not write the queue.
+        if (previous === CollectionState.OptedOut) {
           await giveBack(await outbox.discard());
         }
         if (previous === next) {
