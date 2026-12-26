@@ -17,31 +17,24 @@ describe("session", () => {
     expect(await harness.storage.get(storageKey("session_seen"))).toBeUndefined();
   });
 
-  it("removes anonymous sessions from storage and never retries an old sealed body", async () => {
+  it("drops a stored envelope that has a session and no id, and sends the others", async () => {
     const harness = newHarness();
-    await harness.storage.set(storageKey("session"), "old");
-    await harness.storage.set(storageKey("session_seen"), "42");
-    const stored = {
-      key: KEY,
-      platform: "extension",
-      version: VERSION,
-      session: "old",
-      events: [{ name: "pending", day: "2026-10-29" }],
-    };
-    const sent = { ...stored, events: [{ name: "sent", day: "2026-10-29" }] };
+    const envelope = { key: KEY, platform: "extension", version: VERSION };
+    const open = { ...envelope, session: "old", events: [{ name: "open", day: "2026-10-29" }] };
+    const sent = { ...open, events: [{ name: "sent", day: "2026-10-29" }] };
+    const other = { ...envelope, events: [{ name: "other", day: "2026-10-29" }] };
     await harness.storage.set(
       QUEUE_KEY,
       JSON.stringify([
         { qid: "sealed", envelope: sent, body: JSON.stringify({ ...sent, batch: "sealed" }) },
-        { qid: "open", envelope: stored },
+        { qid: "open", envelope: open },
+        { qid: "other", envelope: other },
       ]),
     );
+
     await harness.restart().flush();
 
-    expect(harness.fetch.eventNames).toEqual(["pending"]);
-    expect(harness.fetch.requests[0]?.envelope).not.toHaveProperty("session");
-    expect(await harness.storage.get(storageKey("session"))).toBeUndefined();
-    expect(await harness.storage.get(storageKey("session_seen"))).toBeUndefined();
+    expect(harness.fetch.eventNames).toEqual(["other"]);
   });
 
   it("keeps one session id of 12 characters from [0-9a-z] while the user stays active", async () => {

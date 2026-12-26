@@ -160,7 +160,6 @@ describe("the analytics state", () => {
       key: KEY,
       platform: "extension",
       version: VERSION,
-      session: "k3j9x2m1qa0b",
       events: [event],
     };
     await harness.storage.set(QUEUE_KEY, JSON.stringify([{ qid: "aaaaaaaaaaaaaaaa", envelope }]));

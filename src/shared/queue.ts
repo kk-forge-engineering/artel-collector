@@ -113,6 +113,10 @@ interface Queue {
   /** Drops the envelopes that name a user or wait to, as when the user stops being identified. */
   removeIdentified(): Promise<QueuedEnvelope[]>;
   removeAllButOptOuts(): Promise<QueuedEnvelope[]>;
+  /**
+   * Drops what an earlier version or another mode of the channel stored and this one may not send: an envelope with a
+   * session and no id, and in the health mode every envelope and forget request that is not of this health channel.
+   */
   discardIncompatible(health?: HealthChannel): Promise<QueuedEnvelope[]>;
   /** Stores the id of a forget request, unless it is stored already. */
   addForget(id: string): Promise<void>;
@@ -276,10 +280,8 @@ export function newQueue({
         return undefined;
       }
       if (item.awaitsId === true && identity !== undefined) {
-        // Events recorded before the id was known have no session. The body stored at this seal is reused on retry.
-        const { session: _session, ...fields } = item.envelope;
         item.envelope = {
-          ...fields,
+          ...item.envelope,
           ...(identity.browser !== undefined && { browser: identity.browser }),
           id: identity.id,
           id_kind: identity.id_kind,
@@ -315,29 +317,11 @@ export function newQueue({
 
     removeAllButOptOuts: async () => unsent(await removeWhere((item) => item.isOptOut !== true)),
     discardIncompatible: async (health) => {
-      const items = await read();
-      const updated: QueuedEnvelope[] = [];
-      const dropped: QueuedEnvelope[] = [];
-      let changed = false;
-      for (const item of items) {
-        if (health !== undefined && !isHealthEnvelope(item, health)) {
-          dropped.push(item);
-          changed = true;
-          continue;
-        }
-        if (item.envelope.id === undefined && item.envelope.session !== undefined) {
-          changed = true;
-          // A sealed batch may already be stored by the intake. Its body cannot change on retry.
-          if (item.body !== undefined) {
-            continue;
-          }
-          delete item.envelope.session;
-        }
-        updated.push(item);
-      }
-      if (changed) {
-        await write(updated);
-      }
+      const dropped = await removeWhere((item) =>
+        health === undefined
+          ? item.envelope.id === undefined && item.envelope.session !== undefined
+          : !isHealthEnvelope(item, health),
+      );
       if (health !== undefined && (await readForgets()).length > 0) {
         await writeForgets([]);
       }

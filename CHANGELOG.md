@@ -3,6 +3,7 @@
 ## Unreleased
 
 - An event from before an opt-out never leaves after it, also when the storage fails while the collector empties its queue. The collector checks the user's state right before each request. Until now only the app health collector did.
+- On startup, the collector drops a stored envelope that has a session and no id, which versions before 0.9.0 wrote. It no longer takes the session out of such an envelope and sends it. An old session id in the storage is never sent, and the next change of state clears it.
 
 ## 0.11.0
 

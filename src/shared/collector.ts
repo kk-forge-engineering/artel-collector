@@ -248,9 +248,6 @@ export function newCoreCollector({
       await install.setState(CollectionState.Anonymous);
     }
     const state = await currentState();
-    if (fieldsIn(state).idKind === undefined) {
-      await install.endSession();
-    }
     await giveBack(
       await outbox.discardIncompatible(
         health && { key: options.key, platform: product.platform, errorCodes: healthErrorCodes },
