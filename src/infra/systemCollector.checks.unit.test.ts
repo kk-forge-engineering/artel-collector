@@ -8,7 +8,7 @@ import {
 } from "../shared/exports.js";
 import { newCollector } from "./exports.js";
 import { ENDPOINT, KEY, VERSION } from "#tests/harness.js";
-import { fromUntypedHost } from "#tests/untypedHost.js";
+import { fromUntypedHost, unreadableParams } from "#tests/untypedHost.js";
 
 const OPTIONS = {
   key: KEY,
@@ -73,27 +73,10 @@ describe("checkEvent", () => {
     expect(checkEvent(name, params)).toBe(problem);
   });
 
-  it.each([
-    [
-      "a getter that throws",
-      {
-        get boom(): string {
-          throw new Error("getter");
-        },
-      },
-    ],
-    [
-      "a proxy whose keys throw",
-      new Proxy(
-        {},
-        {
-          ownKeys: () => {
-            throw new Error("keys");
-          },
-        },
-      ),
-    ],
-  ])("returns that params with %s could not be read, and never throws", (_case, params) => {
-    expect(checkEvent("report_exported", params)).toBe("has params that could not be read");
-  });
+  it.each(unreadableParams)(
+    "returns that params with %s could not be read, and never throws",
+    (_case, params) => {
+      expect(checkEvent("report_exported", params)).toBe("has params that could not be read");
+    },
+  );
 });
