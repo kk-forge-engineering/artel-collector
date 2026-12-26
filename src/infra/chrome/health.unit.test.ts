@@ -88,8 +88,8 @@ describe("the app health entrypoint", () => {
     const restarted = newHealthCollector({ key: KEY, origin: ORIGIN });
     expect(await restarted.isEnabled()).toBe(false);
     expect(fetch.requests).toEqual([]);
-    expect(chrome.items.has(storageKey("session"))).toBe(false);
-    expect(chrome.items.has(storageKey("session_seen"))).toBe(false);
+    expect(chrome.items.get(storageKey("session"))).toBe("");
+    expect(chrome.items.get(storageKey("session_seen"))).toBe("");
   });
 
   it("stops sending even if discarding the queue fails during opt-out", async () => {

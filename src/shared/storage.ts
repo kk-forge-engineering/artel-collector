@@ -5,7 +5,6 @@
 export interface StorageAdapter {
   get(key: string): Promise<string | undefined>;
   set(key: string, value: string): Promise<void>;
-  remove?(key: string): Promise<void>;
 }
 
 /**
@@ -19,10 +18,12 @@ export function newMemoryStorage(): StorageAdapter {
     set: async (key, value) => {
       items.set(key, value);
     },
-    remove: async (key) => {
-      items.delete(key);
-    },
   };
+}
+
+/** Returns the key that a channel's value `name` has in the storage. */
+export function channelStorageKey(key: string, name: string): string {
+  return `artel.${key}.${name}`;
 }
 
 /**
@@ -30,14 +31,8 @@ export function newMemoryStorage(): StorageAdapter {
  * one storage share no state, and none drops the queued envelopes of another.
  */
 export function newChannelStorage(storage: StorageAdapter, key: string): StorageAdapter {
-  const prefix = `artel.${key}.`;
   return {
-    get: (name) => storage.get(prefix + name),
-    set: (name, value) => storage.set(prefix + name, value),
-    ...(storage.remove !== undefined && {
-      remove: async (name: string) => {
-        await storage.remove?.(prefix + name);
-      },
-    }),
+    get: (name) => storage.get(channelStorageKey(key, name)),
+    set: (name, value) => storage.set(channelStorageKey(key, name), value),
   };
 }
