@@ -159,7 +159,7 @@ describe("a change to anonymous that fails at the queue", () => {
   });
 });
 
-describe("a first call of a run that withdraws consent while the queue cannot be read", () => {
+describe("a first call of a run that withdraws consent when storage fails", () => {
   it.each([AnalyticsState.OptedOut, AnalyticsState.Anonymous])(
     "stores the state %s",
     async (state) => {
@@ -174,6 +174,32 @@ describe("a first call of a run that withdraws consent while the queue cannot be
       expect(await harness.storage.get(STATE_KEY)).toBe(state);
     },
   );
+
+  it("stores an opt-out when the state cannot be read", async () => {
+    const harness = newHarness({ getId: () => USER_ID });
+    await harness.collector.track("sent");
+    await harness.settle();
+    await harness.collector.track("before");
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    const collector = harness.restart({ storage });
+    await harness.clock.advance(0);
+
+    failing.read = STATE_KEY;
+    await collector.setState(AnalyticsState.OptedOut);
+
+    expect(await harness.storage.get(STATE_KEY)).toBe("opted_out");
+    expect(harness.errors).toEqual([new Error("read failed")]);
+    expect(await harness.storage.get(QUEUE_KEY)).toContain("before");
+    expect(await harness.storage.get(storageKey("last_id"))).toBe(USER_ID);
+
+    failing.read = undefined;
+    expect(await collector.getState()).toBe("opted_out");
+    expect(await harness.storage.get(QUEUE_KEY)).toBe("[]");
+    expect(await harness.storage.get(storageKey("last_id"))).toBe("");
+    await harness.settle();
+    expect(harness.fetch.eventNames).toEqual(["sent"]);
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+  });
 
   it("sends the forget at once when only the first read of the run fails", async () => {
     const harness = newHarness({ getId: () => USER_ID });

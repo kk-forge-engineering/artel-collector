@@ -434,7 +434,7 @@ function isHealthEnvelope(
       (isLanguage(envelope.ui_language) &&
         envelope.ui_language === primaryLanguage(envelope.ui_language))) &&
     Object.keys(envelope).every((name) =>
-      ["key", "platform", "version", "ui_language", "events", "batch"].includes(name),
+      ["key", "platform", "version", "ui_language", "events"].includes(name),
     ) &&
     envelope.events.length > 0 &&
     envelope.events.every((event) => isHealthEvent(event, errorCodes)) &&

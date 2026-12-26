@@ -477,9 +477,14 @@ export function newCoreCollector({
           );
           return false;
         }
-        const previous = await currentState();
-        // An earlier change to a state without an id may have failed halfway, and what it left never goes under the next
-        // state. A new opt-out skips this, so a storage that still fails does not keep its state from being stored.
+        const previous = await currentState().catch(async (error: unknown) => {
+          if (next === CollectionState.OptedOut) {
+            await install.setState(next);
+            isInstallDayKnown = false;
+          }
+          throw error;
+        });
+        // Finish pending cleanup before a later change can send old events. A new opt-out must be stored first.
         if (
           fieldsIn(previous).idKind === undefined &&
           (next !== CollectionState.OptedOut || previous === next)
