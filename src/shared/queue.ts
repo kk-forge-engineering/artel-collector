@@ -312,8 +312,7 @@ export function newQueue({
 
     removeId: (id) => removeWhere((item) => item.envelope.id === id),
 
-    removeIdentified: async () =>
-      unsent(await removeWhere((item) => item.envelope.id !== undefined || item.awaitsId === true)),
+    removeIdentified: async () => unsent(await removeWhere(namesUser)),
 
     removeAllButOptOuts: async () => unsent(await removeWhere((item) => item.isOptOut !== true)),
     discardIncompatible: async (health) => {
@@ -358,6 +357,11 @@ export function parseQueue(stored: string | undefined): QueuedEnvelope[] | undef
     // a page, so it goes nowhere.
   }
   return Array.isArray(queued) ? queued.filter(isQueuedEnvelope) : undefined;
+}
+
+/** Tells whether the envelope names a user or waits for the id that will. */
+export function namesUser(item: QueuedEnvelope): boolean {
+  return item.envelope.id !== undefined || item.awaitsId === true;
 }
 
 /** Returns the envelopes no seal stored a body for, which no request carried to the intake. */

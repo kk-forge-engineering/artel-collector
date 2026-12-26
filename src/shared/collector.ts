@@ -33,7 +33,7 @@ import { newInstallState } from "./installState.js";
 import { exclusive } from "./lock.js";
 import { newOutbox } from "./outbox.js";
 import { newPageReader, notePageReader, type PageRead, type PageReader } from "./page.js";
-import type { Identity, QueuedEnvelope } from "./queue.js";
+import { namesUser, type Identity, type QueuedEnvelope } from "./queue.js";
 import {
   carriesPage,
   channelTakes,
@@ -112,7 +112,13 @@ export function newCoreCollector({
     // The current state decides the id, so an envelope names no user once the state has left the one it was recorded
     // in. The state can change in this or another context after the lease.
     identify: () => lock(async () => identityIn(await currentFields())),
-    isOptedOut: async () => (await currentState()) === CollectionState.OptedOut,
+    mayLeave: async (item) => {
+      if (item.isOptOut === true) {
+        return true;
+      }
+      const { recordsEvents, idKind } = await currentFields();
+      return recordsEvents && (idKind !== undefined || !namesUser(item));
+    },
     giveBack: (items) => giveBack(items),
     sendDelayMs: sendDelayMsOf(options),
     clock,
@@ -237,9 +243,9 @@ export function newCoreCollector({
   }
 
   /**
-   * Finishes a change of state that a stopped run or a change of the channel's mode left. Stores a state this channel
-   * no longer takes as anonymous. Leaves the last id in a state without one, and drops the queue in the opted_out
-   * state.
+   * Finishes a change of state that a stopped run, a failed write or a change of the channel's mode left. Stores a state
+   * this channel no longer takes as anonymous. Leaves the last id in a state without one, and drops the queue in the
+   * opted_out state.
    */
   async function settleStoredState(): Promise<void> {
     const stored = await install.state();
@@ -456,9 +462,15 @@ export function newCoreCollector({
           return false;
         }
         const previous = await currentState();
-        // Drops the events that stayed because an opt-out could not write the queue.
-        if (previous === CollectionState.OptedOut) {
-          await giveBack(await outbox.discard());
+        // An earlier change to a state without an id may have failed halfway, and what it left never goes under the next
+        // state. A new opt-out skips this, so a storage that still fails does not keep its state from being stored.
+        if (
+          fieldsIn(previous).idKind === undefined &&
+          (next !== CollectionState.OptedOut || previous === next)
+        ) {
+          await settleStoredState();
+          // Events can wait for an id with no last id to leave.
+          await giveBack(await outbox.discardIdentified());
         }
         if (previous === next) {
           return false;
