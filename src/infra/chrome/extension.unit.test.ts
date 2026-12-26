@@ -45,7 +45,13 @@ describe("newExtensionCollector", () => {
 
   it("sends the manifest version and the primary browser language, over chrome.storage.local", async () => {
     const { chrome, fetch } = stubWorker();
-    const usage = newExtensionCollector({ key: KEY, endpoint: ENDPOINT, mode: "anonymous" });
+    const errors: Error[] = [];
+    const usage = newExtensionCollector({
+      key: KEY,
+      endpoint: ENDPOINT,
+      mode: "anonymous",
+      onError: (error) => errors.push(error),
+    });
 
     await usage.track("report_exported");
     await usage.flush();
@@ -59,24 +65,9 @@ describe("newExtensionCollector", () => {
     });
     expect(envelope).not.toHaveProperty("id");
     expect(envelope).not.toHaveProperty("browser");
-    expect(chrome.items.size).toBeGreaterThan(0);
-  });
-
-  it("sends no interface language unless the product gives one", async () => {
-    const { fetch } = stubWorker();
-    const errors: Error[] = [];
-    const usage = newExtensionCollector({
-      key: KEY,
-      endpoint: ENDPOINT,
-      mode: "anonymous",
-      onError: (error) => errors.push(error),
-    });
-
-    await usage.track("report_exported");
-    await usage.flush();
-
-    expect(fetch.requests[0]?.envelope).not.toHaveProperty("ui_language");
+    expect(envelope).not.toHaveProperty("ui_language");
     expect(errors).toEqual([]);
+    expect(chrome.items.size).toBeGreaterThan(0);
   });
 
   it("sends the id, the browser and the full languages once the user is identified", async () => {
@@ -86,6 +77,7 @@ describe("newExtensionCollector", () => {
       endpoint: ENDPOINT,
       mode: "identified",
       getId: () => USER_ID,
+      uiLanguage: "fr-CA",
     });
 
     await usage.setState("identified");
@@ -94,6 +86,7 @@ describe("newExtensionCollector", () => {
 
     expect(fetch.requests[0]?.envelope).toMatchObject({
       browser_language: "pt-BR",
+      ui_language: "fr-CA",
       browser: { name: "chrome", major: 131 },
       id: USER_ID,
     });
@@ -111,23 +104,6 @@ describe("newExtensionCollector", () => {
       id_kind: "pseudonymous",
       browser: { name: "chrome", major: 131 },
     });
-  });
-
-  it("sends the interface language the product gives", async () => {
-    const { fetch } = stubWorker();
-    const usage = newExtensionCollector({
-      key: KEY,
-      endpoint: ENDPOINT,
-      mode: "identified",
-      getId: () => USER_ID,
-      uiLanguage: "fr-CA",
-    });
-
-    await usage.setState("identified");
-    await usage.track("report_exported");
-    await usage.flush();
-
-    expect(fetch.requests[0]?.envelope.ui_language).toBe("fr-CA");
   });
 
   it("takes the version it is given over the manifest one, and reads no manifest for it", async () => {
@@ -337,16 +313,6 @@ describe("the access level of chrome.storage.local", () => {
       [new Error("not allowed")],
       true,
     ]);
-  });
-
-  it("reports a Chrome without setAccessLevel to onError, and throws nothing", () => {
-    stubServiceWorker();
-    const chrome = stubChrome();
-    Reflect.deleteProperty(chrome.storage.local, "setAccessLevel");
-
-    const { errors } = newCollectorIn(chrome);
-
-    expect(errors).toEqual([expect.any(Error)]);
   });
 
   it("names the missing setAccessLevel in what it reports", () => {

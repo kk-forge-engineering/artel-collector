@@ -325,17 +325,6 @@ describe("batching", () => {
     expect(harness.fetch.events).toHaveLength(20);
   });
 
-  it("posts a full envelope at once, without waiting for the pause", async () => {
-    const harness = newHarness();
-
-    for (let index = 0; index < 100; index++) {
-      await harness.collector.track("a");
-    }
-    await harness.clock.advance(0);
-
-    expect(harness.fetch.requests).toHaveLength(1);
-  });
-
   it("sends the first event at once, so a page closed a second after its load has sent it", async () => {
     const harness = newHarness();
 

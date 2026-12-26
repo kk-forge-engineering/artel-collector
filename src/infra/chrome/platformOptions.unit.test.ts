@@ -183,7 +183,11 @@ describe("a send delay of 0", () => {
     await harness.collector.track("a");
     await harness.clock.advance(0);
 
+    await harness.collector.track("b");
     expect(harness.fetch.eventNames).toEqual(["a"]);
+    await harness.clock.advance(0);
+
+    expect(harness.fetch.eventNames).toEqual(["a", "b"]);
     expect(harness.errors).toEqual([]);
   });
 });
