@@ -10,7 +10,6 @@ const FIELDS = {
   key: KEY,
   platform: "extension",
   version: VERSION,
-  session: "k3j9x2m1qa0b",
 } as const;
 const EVENT = { name: "a", day: "2026-10-29" };
 const FIRST_LEASE = { holder: "first", now: 0, until: 60_000 };

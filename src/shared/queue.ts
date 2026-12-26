@@ -117,10 +117,9 @@ export interface Queue {
   removeIdentified(forgottenId?: string): Promise<QueuedEnvelope[]>;
   removeAllButOptOuts(): Promise<QueuedEnvelope[]>;
   /**
-   * Drops what an earlier version or another mode of the channel stored and this one may not send: an envelope with a
-   * session and no id, and in the health mode every envelope and forget request that is not of this health channel.
+   * Drops envelopes from outside this health channel and all pending forget requests.
    */
-  discardIncompatible(health?: HealthChannel): Promise<QueuedEnvelope[]>;
+  discardNonHealth(health: HealthChannel): Promise<QueuedEnvelope[]>;
   /** Stores the id of a forget request, unless it is stored already. */
   addForget(id: string): Promise<void>;
   /** Resolves to the ids of the stored forget requests, oldest first. */
@@ -317,13 +316,9 @@ export function newQueue({
       ),
 
     removeAllButOptOuts: async () => unsent(await removeWhere((item) => item.isOptOut !== true)),
-    discardIncompatible: async (health) => {
-      const hasForgets = health !== undefined && (await readForgets()).length > 0;
-      const dropped = await removeWhere((item) =>
-        health === undefined
-          ? item.envelope.id === undefined && item.envelope.session !== undefined
-          : !isHealthEnvelope(item, health),
-      );
+    discardNonHealth: async (health) => {
+      const hasForgets = (await readForgets()).length > 0;
+      const dropped = await removeWhere((item) => !isHealthEnvelope(item, health));
       if (hasForgets) {
         await writeForgets([]);
       }

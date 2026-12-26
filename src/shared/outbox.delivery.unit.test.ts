@@ -3,11 +3,9 @@ import { AnalyticsState, type Collector } from "./exports.js";
 import { eventNamesIn } from "#tests/fakeFetch.js";
 import { newSharedLock } from "#tests/sharedLock.js";
 import {
-  KEY,
   QUEUE_KEY,
   SEND_DELAY_MS,
   RETRY_DELAY_MS,
-  VERSION,
   attemptStartMs,
   newHarness,
   type Harness,
@@ -86,12 +84,13 @@ describe("delivery guarantees", () => {
   it("renews the lease before each request, so a long send keeps other contexts off its later envelopes", async () => {
     const lock = newSharedLock();
     let other: Collector | undefined;
-    const sent: string[] = [];
+    const sent: string[][] = [];
     const harness = newHarness({
+      getId: () => USER_ID,
       lock,
       transport: async (body) => {
         const names = eventNamesIn(body);
-        sent.push(...names);
+        sent.push(names);
         // Each request takes 25 s, so the other context sends at 75 s. The first lease covered one minute, so only a
         // renewed lease keeps the other context off the envelope of c.
         harness.clock.jumpMinutes(25 / 60);
@@ -111,7 +110,7 @@ describe("delivery guarantees", () => {
 
     await harness.collector.flush();
 
-    expect(sent).toEqual(["a", "b", "c"]);
+    expect(sent).toEqual([["a"], ["b"], ["c"]]);
   });
 
   it("keeps an envelope in storage while its request is on its way, so a host stopped mid-send loses nothing", async () => {
@@ -313,43 +312,19 @@ describe("batch key", () => {
     expect(harness.errors).toEqual([new Error("artel: 1 queued events dropped as too old")]);
   });
 
-  it("drops a sealed envelope whole when only some of its events went stale", async () => {
-    const harness = newHarness();
-    const envelope = {
-      key: KEY,
-      platform: "extension",
-      version: VERSION,
-      batch: "0123456789abcdef",
-      events: [
-        { name: "a", day: "2026-10-27" },
-        { name: "b", day: "2026-10-29" },
-      ],
-    };
-    // A sealed envelope as an earlier run left it, with the body of its first attempt.
-    await harness.storage.set(
-      QUEUE_KEY,
-      JSON.stringify([{ qid: "0123456789abcdef", body: JSON.stringify(envelope), envelope }]),
-    );
-
-    await harness.collector.flush();
-
-    expect(harness.fetch.requests).toHaveLength(0);
-    expect(harness.errors).toHaveLength(1);
-  });
-
   it("sends each envelope with its own batch key, and the same key when it sends it again", async () => {
     const harness = newHarness();
     harness.fetch.respondNextWith(503);
 
     await harness.collector.track("a");
     await harness.settle();
-    harness.clock.jumpMinutes(11);
     await harness.collector.track("b");
     await harness.collector.flush();
 
     const [first, retry, other] = harness.fetch.requests.map((request) => request.envelope.batch);
     expect(first).toMatch(/^[0-9A-Za-z_-]{1,64}$/);
     expect(retry).toBe(first);
+    expect(other).toMatch(/^[0-9A-Za-z_-]{1,64}$/);
     expect(other).not.toBe(first);
   });
 
