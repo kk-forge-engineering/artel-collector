@@ -287,6 +287,32 @@ describe("batch key", () => {
     expect(harness.errors).toHaveLength(1);
   });
 
+  it("reports only the stale drop when storage refuses to write the empty queue again", async () => {
+    const harness = newHarness();
+    let wroteEmptyQueue = false;
+    const collector = harness.restart({
+      storage: {
+        get: (key) => harness.storage.get(key),
+        set: async (key, value) => {
+          if (key === QUEUE_KEY && value === "[]") {
+            if (wroteEmptyQueue) {
+              throw new Error("quota");
+            }
+            wroteEmptyQueue = true;
+          }
+          await harness.storage.set(key, value);
+        },
+      },
+    });
+    await collector.track("a");
+    harness.clock.jumpMinutes(3 * 24 * 60);
+
+    await collector.flush();
+
+    expect(await harness.storage.get(QUEUE_KEY)).toBe("[]");
+    expect(harness.errors).toEqual([new Error("artel: 1 queued events dropped as too old")]);
+  });
+
   it("drops a sealed envelope whole when only some of its events went stale", async () => {
     const harness = newHarness();
     const envelope = {

@@ -67,7 +67,7 @@ export interface UsageEvent {
 /** Where an envelope's `id` comes from: the install id the collector makes, or the account id from `getId`. */
 export type IdKind = "pseudonymous" | "identified";
 
-/** What one request to the intake carries. */
+/** The payload before the queue adds `batch`. */
 export interface Envelope {
   key: string;
   platform: Platform;

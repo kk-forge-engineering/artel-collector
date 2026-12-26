@@ -228,6 +228,7 @@ export function newCoreCollector({
     const last = await install.lastId();
     // The events go before the forget is stored. When the drop fails, no forget goes ahead of an event of the same id.
     await giveBack(await queue.removeIdentified(last));
+    await install.endSession();
     if (isUsableId(last)) {
       await queueForget(last);
     }
@@ -246,13 +247,10 @@ export function newCoreCollector({
 
   /**
    * Finishes a change of state that a stopped run, a failed write or a change of the channel's mode left. Stores a state
-   * this channel no longer takes as anonymous. Leaves the last id in a state without one, and drops the queue in the
-   * opted_out state.
+   * this channel no longer takes as anonymous. Clears events that carry or await an id in a state without one.
    */
-  async function settleStoredState(
-    stored: string | undefined,
-    state = stateOf(stored),
-  ): Promise<void> {
+  async function settleStoredState(stored: string | undefined, previous?: CollectionState) {
+    const state = stateOf(stored);
     const isUntaken = isCollectionState(stored) && stored !== state;
     if (isUntaken) {
       await install.setState(CollectionState.Anonymous);
@@ -262,35 +260,33 @@ export function newCoreCollector({
         health && { key: options.key, platform: product.platform, errorCodes: healthErrorCodes },
       ),
     );
-    if (isUntaken || (fieldsIn(state).idKind === undefined && isUsableId(await install.lastId()))) {
+    if (fieldsIn(state).idKind !== undefined) {
+      return;
+    }
+    const hadId = previous !== undefined && fieldsIn(previous).idKind !== undefined;
+    if (isUntaken || hadId || (await install.lastId()) !== undefined) {
       if (health) {
         await install.dropInstallId();
         await install.setLastId("");
       } else {
         await leaveIdentity();
       }
+    } else {
+      await giveBack(await queue.removeIdentified());
     }
     if (state === CollectionState.OptedOut) {
       await giveBack(await queue.removeAllButOptOuts());
     }
   }
 
-  async function currentState(): Promise<CollectionState> {
-    return stateOf(await install.state());
-  }
-
   function stateOf(stored: string | undefined): CollectionState {
     // A state this channel does not take, or no stored state, reads as anonymous.
-    return takes(stored) ? stored : CollectionState.Anonymous;
-  }
-
-  function takes(state: unknown): state is CollectionState {
-    return channelTakes(mode, state);
+    return channelTakes(mode, stored) ? stored : CollectionState.Anonymous;
   }
 
   /** Resolves to what the current state sends. */
   async function currentFields(): Promise<StateFields> {
-    return fieldsIn(await currentState());
+    return fieldsIn(stateOf(await install.state()));
   }
 
   function fieldsIn(state: CollectionState): StateFields {
@@ -461,7 +457,7 @@ export function newCoreCollector({
       const isOptOut = next === CollectionState.OptedOut;
       const nextHasId = fieldsIn(next).idKind !== undefined;
       const change = async (): Promise<boolean> => {
-        if (!takes(next)) {
+        if (!channelTakes(mode, next)) {
           reportError(
             new TypeError(
               `artel: a channel of mode ${quoted(mode)} takes no state ${quoted(next)}`,
@@ -480,9 +476,7 @@ export function newCoreCollector({
         const hadId = fieldsIn(previous).idKind !== undefined;
         // Finish pending cleanup before a later change can send old events. A new opt-out must be stored first.
         if (!hadId && (!isOptOut || previous === next)) {
-          await settleStoredState(stored, previous);
-          // Events can wait for an id with no last id to leave.
-          await giveBack(await queue.removeIdentified());
+          await settleStoredState(stored);
         }
         if (previous === next) {
           return false;
@@ -492,29 +486,29 @@ export function newCoreCollector({
           await leaveIdentity();
         }
         await install.setState(next);
-        if (hadId && !nextHasId) {
-          await leaveIdentity();
+        if (!nextHasId) {
+          await settleStoredState(next, previous);
         }
-        if (isOptOut) {
-          // Events from before the opt-out that have not gone yet never go.
-          await giveBack(await queue.removeAllButOptOuts());
-          if (!health) {
-            await recordOptOut();
-          }
+        if (health || isOptOut) {
+          await (health ? install.endSession() : recordOptOut());
         }
-        // A new session keeps the intake from tying together events from before and after the change.
-        await install.endSession();
         return hadId || (!health && isOptOut);
       };
       // A user who withdraws consent does so also when the storage fails at the start.
       const hasRequest = await serialize(change, false, { runsUnstarted: !nextHasId });
       // The forget request and the opted_out go at once.
-      if (hasRequest) {
-        await flush();
-      }
+      return hasRequest ? flush() : undefined;
     },
 
-    getState: () => serialize(currentState, CollectionState.Anonymous),
+    getState: () =>
+      lock(async () => {
+        const state = stateOf(await install.state());
+        await startOnce().catch(reportError);
+        return state;
+      }).catch((error: unknown) => {
+        reportError(error);
+        return CollectionState.Anonymous;
+      }),
 
     flush,
 

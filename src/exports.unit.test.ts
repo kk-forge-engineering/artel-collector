@@ -32,7 +32,12 @@ import type {
 } from "./infra/exports.js";
 import * as extension from "./infra/chrome/exports.js";
 import * as health from "./infra/chrome/health.js";
-import type { HealthContentScriptCollector, HealthOptions } from "./infra/chrome/health.js";
+import type {
+  HealthCollector as ExtensionHealthCollector,
+  HealthContentScriptCollector,
+  HealthOperation as ExtensionHealthOperation,
+  HealthOptions,
+} from "./infra/chrome/health.js";
 import type { HealthSetting } from "./shared/healthSetting.js";
 import * as setting from "./shared/healthSetting.js";
 import type { ExtensionCollectorOptions } from "./infra/chrome/exports.js";
@@ -105,6 +110,8 @@ describe("the public API", () => {
         DesktopHealthOptions,
         EventParams,
         ExtensionCollectorOptions,
+        ExtensionHealthCollector,
+        ExtensionHealthOperation,
         GetId,
         HealthCollector,
         HealthContentScriptCollector,
