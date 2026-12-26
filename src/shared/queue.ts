@@ -67,7 +67,7 @@ export interface LeaseTerms {
 }
 
 /** What a stored envelope must match for a health collector to send it. */
-export interface HealthChannel {
+interface HealthChannel {
   key: string;
   platform: Platform;
   errorCodes: ReadonlySet<string>;
@@ -79,7 +79,7 @@ export interface HealthChannel {
  * ones no seal stored a body for, since the intake may keep a request that failed for the sender. `removeId` resolves
  * to all of them.
  */
-interface Queue {
+export interface Queue {
   /**
    * Adds the event to the newest envelope with the same fields while it has no body and stays within 100 events and 60
    * kB, else to a new one. An `opted_out` takes an envelope of its own. Resolves to whether that envelope holds 100
@@ -208,10 +208,6 @@ export function newQueue({
     await storage.set(FORGETS_KEY, JSON.stringify(ids));
   }
 
-  async function update(change: (items: QueuedEnvelope[]) => QueuedEnvelope[]): Promise<void> {
-    await write(change(await read()));
-  }
-
   /** Drops the envelopes `isDropped` picks and resolves to them. Writes nothing when it picks none. */
   async function removeWhere(
     isDropped: (item: QueuedEnvelope) => boolean,
@@ -296,18 +292,22 @@ export function newQueue({
       return { envelope: item.envelope, body, isRepeat };
     },
 
-    remove: (qid) => update((items) => items.filter((item) => item.qid !== qid)),
+    remove: async (qid) => write((await read()).filter((item) => item.qid !== qid)),
 
-    release: (holder, qids) =>
-      update((items) =>
-        items.map((item) => {
-          if (!qids.includes(item.qid) || item.leasedBy !== holder) {
-            return item;
-          }
-          const { leasedBy: _holder, leasedUntil: _until, ...released } = item;
-          return released;
-        }),
-      ),
+    release: async (holder, qids) => {
+      let hasReleased = false;
+      const items = (await read()).map((item) => {
+        if (!qids.includes(item.qid) || item.leasedBy !== holder) {
+          return item;
+        }
+        hasReleased = true;
+        const { leasedBy: _holder, leasedUntil: _until, ...released } = item;
+        return released;
+      });
+      if (hasReleased) {
+        await write(items);
+      }
+    },
 
     removeId: (id) => removeWhere((item) => item.envelope.id === id),
 

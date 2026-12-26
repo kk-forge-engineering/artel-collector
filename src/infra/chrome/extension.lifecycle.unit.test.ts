@@ -226,30 +226,6 @@ describe("uninstallPage", () => {
     expect(chrome.uninstallUrl).toBe(UNINSTALL_PAGE);
   });
 
-  it("sets the page alone as soon as the user opts out, before the opted_out send ends", async () => {
-    const chrome = stubChrome();
-    vi.stubGlobal("navigator", { language: "pt-BR" });
-    let answer: ((status: number) => void) | undefined;
-    const collector = newExtensionCollector({
-      key: KEY,
-      mode: "anonymous",
-      storage: newMemoryStorage(),
-      clock: new FakeClock("2026-10-29T10:00:00"),
-      // The opted_out request stays in flight until the test answers it, as on a slow network.
-      transport: () => new Promise<number>((resolve) => (answer = resolve)),
-      uninstallPage: UNINSTALL_PAGE,
-    });
-    await expect.poll(() => chrome.uninstallUrl).toContain("age_days");
-
-    const optingOut = collector.setState(AnalyticsState.OptedOut);
-    await expect.poll(() => answer).toBeDefined();
-    const urlWhileSending = chrome.uninstallUrl;
-    answer?.(204);
-    await optingOut;
-
-    expect([urlWhileSending, chrome.uninstallUrl]).toEqual([UNINSTALL_PAGE, UNINSTALL_PAGE]);
-  });
-
   it("sets the uninstall parameters again once the user leaves the opted_out state", async () => {
     const { chrome, collector } = newExtensionHarness({
       isWorker: false,
@@ -262,7 +238,10 @@ describe("uninstallPage", () => {
     expect(new URL(chrome.uninstallUrl).searchParams.get("age_days")).toBe("0");
   });
 
-  it("keeps the earlier state fields out of the page during an opt-out right after construction", async () => {
+  it.each([
+    { timing: "right after construction", waitForInitialUrl: false },
+    { timing: "after the initial URL is set", waitForInitialUrl: true },
+  ])("sets the page alone during opt-out ($timing)", async ({ waitForInitialUrl }) => {
     const chrome = stubChrome();
     vi.stubGlobal("navigator", { language: "pt-BR" });
     let answer: ((status: number) => void) | undefined;
@@ -271,9 +250,16 @@ describe("uninstallPage", () => {
       mode: "anonymous",
       storage: newMemoryStorage(),
       clock: new FakeClock("2026-10-29T10:00:00"),
+      // The opted_out request stays in flight until the test answers it.
       transport: () => new Promise<number>((resolve) => (answer = resolve)),
       uninstallPage: UNINSTALL_PAGE,
     });
+    const expectInitialUrl = async () => {
+      await expect.poll(() => chrome.uninstallUrl).toContain("age_days");
+    };
+    if (waitForInitialUrl) {
+      await expectInitialUrl();
+    }
 
     const optingOut = collector.setState(AnalyticsState.OptedOut);
     await expect.poll(() => answer).toBeDefined();

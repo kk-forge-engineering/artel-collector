@@ -3,6 +3,7 @@ import { AnalyticsState, Mode, type GetId, type StorageAdapter } from "./exports
 import {
   newHarness,
   QUEUE_KEY,
+  SEND_DELAY_MS,
   STATE_KEY,
   storageKey,
   USER_ID,
@@ -53,7 +54,7 @@ async function newHarnessAfterFailedLeave(
   };
 }
 
-describe("a change to anonymous that fails at the queue", () => {
+describe("a change to anonymous that fails during cleanup", () => {
   it.each([
     ["identified", { getId: () => USER_ID }],
     ["pseudonymous", { mode: Mode.Pseudonymous }],
@@ -84,6 +85,25 @@ describe("a change to anonymous that fails at the queue", () => {
     expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
   });
 
+  it("sends the forget after the same withdrawal succeeds on retry", async () => {
+    const harness = newHarness({ getId: () => USER_ID });
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    const collector = harness.restart({ storage });
+    await collector.track("before");
+    await harness.settle();
+
+    failing.write = storageKey("forgets");
+    await collector.setState(AnalyticsState.Anonymous);
+    expect(harness.errors).toEqual([new Error("quota")]);
+    expect(harness.fetch.forgets).toEqual([]);
+
+    failing.write = undefined;
+    await collector.setState(AnalyticsState.Anonymous);
+    await harness.clock.advance(SEND_DELAY_MS);
+
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+  });
+
   it("gives no id to an event that waited for one before the change", async () => {
     let id: string | undefined;
     const harness = await newHarnessAfterFailedLeave({
@@ -97,6 +117,17 @@ describe("a change to anonymous that fails at the queue", () => {
     await harness.settle();
 
     expect(harness.fetch.eventNames).toEqual(["after"]);
+  });
+
+  it("drops events still waiting for the first id on restart", async () => {
+    const harness = await newHarnessAfterFailedLeave({ getId: () => undefined });
+    expect(await harness.storage.get(QUEUE_KEY)).toContain("before");
+
+    harness.repairStorage();
+    const collector = harness.restart();
+    expect(await collector.getState()).toBe(AnalyticsState.Anonymous);
+
+    expect(await harness.storage.get(QUEUE_KEY)).toBe("[]");
   });
 
   it("stores the anonymous state when the queue cannot be read, and sends nothing under the id after it", async () => {
@@ -123,15 +154,6 @@ describe("a change to anonymous that fails at the queue", () => {
     await harness.collector.setState(AnalyticsState.OptedOut);
 
     expect(await harness.collector.getState()).toBe("opted_out");
-  });
-
-  it("stores an opt-out that is the first call of the next run while an event still waits for an id", async () => {
-    const harness = await newHarnessAfterFailedLeave({ getId: () => undefined });
-
-    const collector = harness.restart();
-    await collector.setState(AnalyticsState.OptedOut);
-
-    expect(await collector.getState()).toBe("opted_out");
   });
 
   it("empties the queue at a second opt-out when the first one could not", async () => {
@@ -266,4 +288,33 @@ describe("a change between the two states with an id whose queue write fails", (
       { name: "after", first: ["day", "week", "month", "quarter", "year"] },
     ]);
   });
+});
+
+describe("a change between the two states with an id whose session write fails", () => {
+  it.each(["in the same run", "after a restart"])(
+    "starts another session when retried %s",
+    async (retry) => {
+      const harness = newHarness({ getId: () => USER_ID });
+      const { storage, failing } = newBreakableStorage(harness.storage);
+      const collector = harness.restart({ storage });
+      await collector.track("before");
+      await harness.settle();
+
+      failing.write = storageKey("session");
+      await collector.setState(AnalyticsState.Pseudonymous);
+      expect(harness.errors).toEqual([new Error("quota")]);
+      failing.write = undefined;
+
+      const resumed = retry === "after a restart" ? harness.restart({ storage }) : collector;
+      await resumed.setState(AnalyticsState.Pseudonymous);
+      await resumed.track("after");
+      await harness.settle();
+
+      expect(harness.fetch.eventNames).toEqual(["before", "after"]);
+      const [before, after] = harness.fetch.requests.map(({ envelope }) => envelope);
+      expect(after?.id_kind).toBe(AnalyticsState.Pseudonymous);
+      expect(after?.session).toMatch(/^[\da-z]{12}$/);
+      expect(after?.session).not.toBe(before?.session);
+    },
+  );
 });

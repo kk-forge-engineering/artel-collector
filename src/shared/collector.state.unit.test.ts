@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { AnalyticsState, type StorageAdapter } from "./exports.js";
 import { fromUntypedHost } from "#tests/untypedHost.js";
-import { KEY, newHarness, QUEUE_KEY, STATE_KEY, USER_ID, VERSION } from "#tests/harness.js";
+import {
+  KEY,
+  newHarness,
+  QUEUE_KEY,
+  STATE_KEY,
+  storageKey,
+  USER_ID,
+  VERSION,
+} from "#tests/harness.js";
 
 describe("the analytics state", () => {
   it("starts anonymous", async () => {
@@ -42,7 +50,7 @@ describe("the analytics state", () => {
     expect(await harness.collector.getState()).toBe("opted_out");
   });
 
-  it("sends opted_out in an envelope of its own, under a session no other event shares", async () => {
+  it("sends opted_out alone without a session", async () => {
     const harness = newHarness({ getId: () => USER_ID, browser: { name: "chrome", major: 131 } });
     await harness.collector.track("before");
 
@@ -347,7 +355,7 @@ describe("what a change of state leaves behind", () => {
     expect(await harness.collector.getState()).toBe("anonymous");
   });
 
-  it("starts a new session once the channel is anonymous under a stored identified state", async () => {
+  it("omits the session after the channel becomes anonymous", async () => {
     const harness = newHarness({ getId: () => USER_ID });
     await harness.collector.track("identified");
     await harness.settle();
@@ -359,7 +367,7 @@ describe("what a change of state leaves behind", () => {
       (request) => request.envelope.session,
     );
     expect(harness.fetch.eventNames).toEqual(["identified", "anonymous"]);
-    expect(anonymous).not.toBe(identified);
+    expect([identified, anonymous]).toEqual([expect.any(String), undefined]);
   });
 
   it("drops the identified state and the waiting events once the channel is anonymous", async () => {
@@ -404,6 +412,22 @@ describe("the opted_out state, further", () => {
 });
 
 describe("getState over a failing storage", () => {
+  it("resolves to anonymous when startup cannot read the install day", async () => {
+    const harness = newHarness({ state: AnalyticsState.OptedOut });
+    const collector = harness.restart({
+      storage: {
+        get: (key) =>
+          key === storageKey("install_day")
+            ? Promise.reject(new Error("install day unavailable"))
+            : harness.storage.get(key),
+        set: (key, value) => harness.storage.set(key, value),
+      },
+    });
+
+    expect(await collector.getState()).toBe(AnalyticsState.Anonymous);
+    expect(harness.errors).toEqual([new Error("install day unavailable")]);
+  });
+
   it("resolves to anonymous and reports the failure", async () => {
     const storage: StorageAdapter = {
       get: () => Promise.reject(new Error("storage gone")),

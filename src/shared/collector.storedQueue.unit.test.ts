@@ -38,6 +38,7 @@ describe("what the storage holds that the collector does not know", () => {
     await harness.collector.flush();
 
     expect(harness.fetch.eventNames).toEqual(["b"]);
+    expect(await harness.storage.get(QUEUE_KEY)).toBe("[]");
     expect(harness.errors).toEqual([
       new Error("artel: the stored queue is not a JSON list, so it was dropped"),
     ]);

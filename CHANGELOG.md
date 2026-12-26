@@ -4,11 +4,11 @@
 
 - A failed storage read preserves pending forget requests and previously counted active days. The collector reports the failure to `onError`.
 - **Breaking:** `StorageAdapter` no longer has the optional `remove`. The collector uses only `get` and `set`, and writes an empty text where it removed a value. A product deletes `remove` from its own adapter.
-- An event from before an opt-out never leaves after it, also when the storage fails while the collector empties its queue. The collector checks the user's state right before each request. Until now only the app health collector did.
+- A stored opt-out blocks ordinary event requests even if queue cleanup fails. Queued `opted_out` envelopes and forget requests can still leave.
 - An event from before a change to `anonymous` that carries the user's id, or waits for one, never leaves once the new state is stored, also when the storage fails while the collector empties its queue. A later change back to `pseudonymous` or `identified` does not send it either.
 - A change from `pseudonymous` or `identified` to `opted_out` or `anonymous`, and an opt-out from `anonymous`, is stored also when it is the first call of a run and the collector cannot read or write its queue. The collector also stores an opt-out when it cannot read the previous state.
 - When the storage fails while a change between `identified` and `pseudonymous` empties the queue, the collector sends no forget request. Until now an event with the forgotten id could follow that request.
-- On startup, the collector drops a stored envelope that has a session and no id, which versions before 0.9.0 wrote. It no longer takes the session out of such an envelope and sends it. An old session id in the storage is never sent, and the next change of state clears it.
+- On startup, the collector drops a stored envelope that has a session and no id, which versions before 0.9.0 wrote. It no longer takes the session out of such an envelope and sends it.
 - `healthSetting` shows Portuguese for every Portuguese tag, such as `pt` and `pt-AO`, Chinese for `zh`, and traditional Chinese for `zh-HK`. It showed English for the tags that it did not list.
 
 ## 0.11.0

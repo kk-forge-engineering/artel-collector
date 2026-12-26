@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { stubChrome, stubServiceWorker } from "#tests/fakeChrome.js";
+import { FakeClock } from "#tests/fakeClock.js";
 import { FakeFetch } from "#tests/fakeFetch.js";
 import { newSharedLock } from "#tests/sharedLock.js";
-import { KEY, QUEUE_KEY, storageKey } from "#tests/harness.js";
+import { ENDPOINT, KEY, QUEUE_KEY, storageKey, USER_ID } from "#tests/harness.js";
+import { newExtensionCollector } from "./extension.js";
 import { newHealthCollector, newHealthContentScriptCollector } from "./health.js";
 
 const ORIGIN = "https://intake.example.com";
@@ -49,9 +51,6 @@ describe("the app health entrypoint", () => {
         },
       ],
     });
-    for (const key of ["session", "id", "id_kind", "browser", "browser_language"]) {
-      expect(request?.envelope).not.toHaveProperty(key);
-    }
     for (const key of ["page", "referrer"]) {
       expect(request?.envelope.events[0]).not.toHaveProperty(key);
     }
@@ -353,5 +352,31 @@ describe("the app health entrypoint", () => {
     await health.flush();
 
     expect(fetch.eventNames).toEqual(["operation"]);
+  });
+
+  it("starts a new session for another account after health used the channel", async () => {
+    const { fetch } = setup();
+    const clock = new FakeClock("2026-10-29T10:00:00");
+    const options = { key: KEY, endpoint: ENDPOINT, clock, mode: "identified" } as const;
+    const first = newExtensionCollector({ ...options, getId: () => USER_ID });
+    await first.setState("identified");
+    await first.track("before");
+    await first.flush();
+
+    const health = newHealthCollector({ key: KEY, origin: ORIGIN });
+    await health.flush();
+
+    clock.jumpMinutes(1);
+    const otherId = "other-account";
+    const second = newExtensionCollector({ ...options, getId: () => otherId });
+    await second.setState("identified");
+    await second.track("after");
+    await second.flush();
+
+    expect(fetch.requests.map(({ envelope }) => envelope.id)).toEqual([USER_ID, otherId]);
+    const [before, after] = fetch.requests.map(({ envelope }) => envelope.session);
+    expect(before).toBeTypeOf("string");
+    expect(after).toBeTypeOf("string");
+    expect(after).not.toBe(before);
   });
 });
