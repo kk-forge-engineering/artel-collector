@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { fromUntypedHost } from "#tests/untypedHost.js";
 import { stubChrome, stubServiceWorker } from "#tests/fakeChrome.js";
 import { FakeClock } from "#tests/fakeClock.js";
 import { FakeFetch } from "#tests/fakeFetch.js";
@@ -19,6 +20,25 @@ function setup() {
 }
 
 describe("the app health entrypoint", () => {
+  it("keeps an opt-out when an untyped caller passes a string", async () => {
+    const { fetch } = setup();
+    const errors: Error[] = [];
+    const health = newHealthCollector({
+      key: KEY,
+      origin: ORIGIN,
+      onError: (error) => errors.push(error),
+    });
+    await health.setEnabled(false);
+
+    await health.setEnabled(fromUntypedHost("false"));
+    await health.record(operation);
+    await health.flush();
+
+    expect(await health.isEnabled()).toBe(false);
+    expect(errors).toEqual([expect.any(TypeError)]);
+    expect(fetch.requests).toEqual([]);
+  });
+
   it("sends an operation and first marks to health without identity fields", async () => {
     const { chrome, fetch } = setup();
     const health = newHealthCollector({ key: KEY, origin: ORIGIN, uiLanguage: "fr-CA" });

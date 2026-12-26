@@ -1,3 +1,4 @@
+import type { Clock } from "./clock.js";
 import type { TrackOptions } from "./collectorTypes.js";
 
 /**
@@ -6,6 +7,7 @@ import type { TrackOptions } from "./collectorTypes.js";
  * went. A call without `throttleMs` opens no window and is never dropped.
  */
 export interface Throttle {
+  call(name: string, throttleMs: number | undefined): ThrottledCall | undefined;
   /**
    * Tells whether a call of `name` at `now` falls inside the window of the name. False while `throttleMs` is
    * undefined.
@@ -22,9 +24,17 @@ interface ThrottledCall {
   now: number;
 }
 
-export function newThrottle(): Throttle {
+export function newThrottle(clock: Clock, reportError?: (error: unknown) => void): Throttle {
   const lastWent = new Map<string, number>();
   return {
+    call: (name, throttleMs) => {
+      try {
+        return { name, throttleMs, now: throttleMs === undefined ? 0 : clock.now() };
+      } catch (error) {
+        reportError?.(error);
+        return undefined;
+      }
+    },
     isDropped: ({ name, throttleMs, now }) => {
       const last = lastWent.get(name);
       // The window spans `throttleMs` on either side of the last time, so a clock set back never holds it open until

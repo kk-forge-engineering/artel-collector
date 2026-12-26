@@ -42,7 +42,7 @@ export function newHealthCollector({
     },
     { errorCodes },
   );
-  return toHealthCollector(collector);
+  return toHealthCollector(collector, onError);
 }
 
 /** Hands an operation to the worker without reading extension storage or making a request. */

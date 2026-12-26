@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AnalyticsState } from "./exports.js";
 import { newHarness, type Harness } from "#tests/harness.js";
 import { fromUntypedHost } from "#tests/untypedHost.js";
@@ -21,6 +21,17 @@ async function sentNames(harness: Harness): Promise<string[]> {
 }
 
 describe("track with throttleMs", () => {
+  it("reports a failed throttle clock without rejecting track", async () => {
+    const { collector, clock, errors } = newHarness();
+    vi.spyOn(clock, "now").mockImplementation(() => {
+      throw new Error("clock");
+    });
+
+    await collector.track("redo_pressed", undefined, { throttleMs: 400 });
+
+    expect(errors).toEqual([new Error("clock")]);
+  });
+
   it("sends the first of a series inside the window, and drops the rest without a report", async () => {
     const harness = newHarness();
 

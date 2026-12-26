@@ -50,8 +50,8 @@ export type ExtensionCollectorOptions = Omit<CommonOptions, "storage" | "version
   ModeOptions;
 
 /**
- * Returns a collector for an extension's worker or page. It needs the `storage` permission. In the worker it first
- * closes the storage to content scripts, which could otherwise change the user's collection state and the queue. The
+ * Returns a collector for an extension's worker or page. It needs the `storage` permission. It restricts default storage
+ * to trusted contexts so content scripts cannot change the user's collection state or the queue. The
  * worker's collector also sends `installed` and `updated` at Chrome's `onInstalled`, and tracks the events content
  * scripts forward. Chrome needs these listeners registered synchronously at the worker's top level on every start of
  * the worker, so the product builds it there. The worker's collector also sends what the pages queue, even after the
@@ -70,14 +70,17 @@ export function newExtensionCollectorOn(
 ): Collector {
   const isWorker = isServiceWorker();
   const isHealth = health !== undefined;
+  const storage = options.storage ?? undefined;
   const closed =
-    isWorker || isHealth ? closeToContentScripts(options.onError) : Promise.resolve(true);
+    isWorker || storage === undefined
+      ? closeToContentScripts(options.onError)
+      : Promise.resolve(true);
   const defaults = {
     platform: Platform.Extension,
     // The function reads each default only when the caller leaves the option out, so outside an extension it needs only
     // `version`.
     version: options.version ?? chromeApi().runtime.getManifest().version,
-    storage: after(closed, options.storage ?? newChromeStorageAdapter(), isHealth),
+    storage: after(closed, storage),
     lock: options.lock ?? newWebLock(),
     browserLanguage: options.browserLanguage ?? navigator.language,
   };
@@ -189,12 +192,13 @@ function withUninstallPage(
       ...collector,
       setState: async (state) => {
         changes++;
+        const change = collector.setState(state);
         if (state === CollectionState.OptedOut || state === CollectionState.Anonymous) {
           // A change of state can take 30 seconds or more, as for the opted_out or forget request it sends, and the
           // page must not carry the earlier state's fields meanwhile. The page alone carries fewer than any state's.
           await write(async () => undefined);
         }
-        await collector.setState(state);
+        await change;
         await refresh();
       },
     },
@@ -243,14 +247,11 @@ async function closeToContentScripts(
 }
 
 /** Returns `storage` whose every read and write waits for `ready` first. */
-function after(
-  ready: Promise<boolean>,
-  storage: StorageAdapter,
-  required: boolean,
-): StorageAdapter {
+function after(ready: Promise<boolean>, customStorage: StorageAdapter | undefined): StorageAdapter {
+  const storage = customStorage ?? newChromeStorageAdapter();
   const wait = async () => {
-    if (!(await ready) && required) {
-      throw new Error("artel: health reports require trusted extension storage");
+    if (!(await ready) && customStorage === undefined) {
+      throw new Error("artel: Chrome storage requires trusted access");
     }
   };
   return {
@@ -309,16 +310,15 @@ export type ContentScriptCollector = Pick<Collector, "track">;
 export function newContentScriptCollector({
   clock = systemClock,
 }: { clock?: Clock } = {}): ContentScriptCollector {
-  const throttle = newThrottle();
+  const throttle = newThrottle(clock);
   return {
     track: async (name, params, options) => {
-      const now = clock.now();
       const asked = throttleOf(options);
       if (asked === undefined) {
         return;
       }
-      const call = { name, throttleMs: asked.throttleMs, now };
-      if (throttle.isDropped(call)) {
+      const call = throttle.call(name, asked.throttleMs);
+      if (call === undefined || throttle.isDropped(call)) {
         return;
       }
       // The window opens for an event that passes the worker's check. Only the worker knows the user's state, so an
@@ -480,7 +480,7 @@ function isForwarded(message: unknown): message is { name: string; params?: Even
   return isForwardable(Reflect.get(message, "name"), Reflect.get(message, "params"));
 }
 
-/** Refuses system events because the intake accepts them from any page without the product's allowlist. */
+/** Refuses system events because they bypass the product's event allowlist. */
 function isForwardable(name: unknown, params: unknown): boolean {
   return (
     typeof name === "string" &&

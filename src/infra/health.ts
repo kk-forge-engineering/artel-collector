@@ -1,4 +1,5 @@
 import { CollectionState, type Collector, type Mode } from "../shared/collectorTypes.js";
+import { reportTo } from "../shared/hostInput.js";
 import { OPERATION, type HealthOperation } from "../shared/health.js";
 
 /** The options that the health collectors of an extension and of a desktop app share. */
@@ -24,13 +25,21 @@ export interface HealthCollector {
 }
 
 /** Narrows a collector to the app health methods. */
-export function toHealthCollector(collector: Collector<typeof Mode.Anonymous>): HealthCollector {
+export function toHealthCollector(
+  collector: Collector<typeof Mode.Anonymous>,
+  onError: CommonHealthOptions["onError"],
+): HealthCollector {
   return {
     record: (operation) => collector.track(OPERATION, operation),
     flush: () => collector.flush(),
     isEnabled: async () => (await collector.getState()) !== CollectionState.OptedOut,
-    setEnabled: (enabled) =>
-      collector.setState(enabled ? CollectionState.Anonymous : CollectionState.OptedOut),
+    setEnabled: async (enabled) => {
+      if (typeof enabled !== "boolean") {
+        reportTo(onError, new TypeError("artel: setEnabled requires a boolean"));
+        return;
+      }
+      await collector.setState(enabled ? CollectionState.Anonymous : CollectionState.OptedOut);
+    },
   };
 }
 

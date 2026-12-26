@@ -125,7 +125,7 @@ export function newCoreCollector({
     : undefined;
   const pageOf = (name: string): PageRead | undefined => pages?.read(name);
 
-  const throttle = newThrottle();
+  const throttle = newThrottle(clock, reportError);
 
   // The install day is the local date of the first call of any method, so it waits on no particular event.
   let started = false;
@@ -408,7 +408,6 @@ export function newCoreCollector({
 
   const collector: Collector = {
     track: async (name, given, trackOptions) => {
-      const calledAt = clock.now();
       const event = acceptedEvent({ name, given, options: trackOptions, reportError });
       if (event === undefined) {
         return;
@@ -417,10 +416,13 @@ export function newCoreCollector({
         reportError(new TypeError("artel: expected a health operation with a result"));
         return;
       }
+      const call = throttle.call(name, event.throttleMs);
+      if (call === undefined) {
+        return;
+      }
       const page = pageOf(name);
       await serialize(async () => {
         // The check and the mark run in the lock, so of two calls in quick turn only the first goes.
-        const call = { name, throttleMs: event.throttleMs, now: calledAt };
         if (throttle.isDropped(call)) {
           return false;
         }

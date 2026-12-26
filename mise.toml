@@ -14,6 +14,7 @@ description = "check with coverage, its 80% floor and the SonarQube reports, as 
 depends = ["lint", "build", "test:ci"]
 
 [tasks.lint]
+depends = ["build"]
 description = "Every linter: types, oxlint and format"
 run = "npm run lint"
 
@@ -26,14 +27,17 @@ description = "The package's dist/"
 run = "npm run build"
 
 [tasks.test]
+depends = ["build"]
 description = "Every test suite"
 run = "npm test"
 
 [tasks."test:unit"]
+depends = ["build"]
 description = "The unit tests"
 run = "npm run test:unit"
 
 [tasks."test:ci"]
+depends = ["build"]
 description = "Every test suite with coverage and the SonarQube reports"
 run = "npm run test:ci"
 

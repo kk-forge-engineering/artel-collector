@@ -1,35 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { systemClock, systemRandom } from "./system.js";
 
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    globalThis.setTimeout(resolve, ms);
-  });
-}
-
 describe("the system clock", () => {
-  it("runs a timer when it falls due", async () => {
+  it("runs a timer and accepts two cancellations after it fires", async () => {
     let fired = 0;
-    systemClock.setTimeout(() => fired++, 1);
-    await wait(20);
+    const cancel = await new Promise<() => void>((resolve) => {
+      const stop = systemClock.setTimeout(() => {
+        fired++;
+        resolve(stop);
+      }, 1);
+    });
+
     expect(fired).toBe(1);
+    expect(() => {
+      cancel();
+      cancel();
+    }).not.toThrow();
   });
 
   it("never runs a timer cancelled before it falls due", async () => {
     let fired = 0;
     const cancel = systemClock.setTimeout(() => fired++, 1);
     cancel();
-    await wait(20);
-    expect(fired).toBe(0);
-  });
+    await new Promise<void>((resolve) => {
+      systemClock.setTimeout(resolve, 2);
+    });
 
-  it("takes a cancel after the timer ran, and a second cancel, without a throw", async () => {
-    const cancel = systemClock.setTimeout(() => undefined, 1);
-    await wait(20);
-    expect(() => {
-      cancel();
-      cancel();
-    }).not.toThrow();
+    expect(fired).toBe(0);
   });
 });
 

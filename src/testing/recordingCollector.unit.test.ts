@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { AnalyticsState, Mode } from "../shared/exports.js";
 import {
   newRecordingCollector,
@@ -9,6 +9,23 @@ import { KEY, newHarness, QUEUE_KEY } from "#tests/harness.js";
 import { fromUntypedHost } from "#tests/untypedHost.js";
 
 describe("newRecordingCollector", () => {
+  it("reports a failed throttle clock without rejecting track", async () => {
+    const { clock, errors } = newHarness();
+    const collector = newRecordingCollector(undefined, {
+      clock,
+      onError: (error) => errors.push(error),
+    });
+    vi.spyOn(clock, "now").mockImplementation(() => {
+      throw new Error("clock");
+    });
+
+    await collector.track("redo_pressed", undefined, { throttleMs: 400 });
+    await collector.track("undo_pressed");
+
+    expect(collector.events).toEqual([{ name: "undo_pressed" }]);
+    expect(errors).toEqual([new Error("clock")]);
+  });
+
   it("records the events it takes, starting anonymous, and sends nothing", async () => {
     const collector = newRecordingCollector();
     expectTypeOf(collector).toEqualTypeOf<RecordingCollector<"anonymous">>();

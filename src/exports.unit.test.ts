@@ -1,10 +1,10 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import * as core from "./shared/exports.js";
-import * as infra from "./infra/exports.js";
-import * as extension from "./infra/chrome/exports.js";
-import * as health from "./infra/chrome/health.js";
-import * as setting from "./shared/healthSetting.js";
-import * as testing from "./testing/exports.js";
+import * as core from "@kk-forge/artel-collector";
+import * as infra from "@kk-forge/artel-collector/infra";
+import * as extension from "@kk-forge/artel-collector/infra/chrome";
+import * as health from "@kk-forge/artel-collector/health";
+import * as setting from "@kk-forge/artel-collector/health-setting";
+import * as testing from "@kk-forge/artel-collector/testing";
 import { USER_ID, SITE_KEY } from "#tests/harness.js";
 
 // This suite fails when a change removes or renames an export that README.md documents, or moves it to another entry

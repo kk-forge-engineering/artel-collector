@@ -54,10 +54,8 @@ export function newWebCollector(options: WebCollectorOptions): Collector {
 }
 
 /**
- * Flushes `collector` each time the document turns hidden, as when the user switches to another tab or app or
- * minimizes the window. The page lives on then, so the send ends, and a mobile browser that freezes a hidden page soon
- * after finds the queue sent. A page that closes or navigates away gets no further than the lock, so its events wait
- * for the next visit. A Web Worker has no document, so the function does nothing there.
+ * Tries to flush when the document becomes hidden. A freeze or close can interrupt the send before the request
+ * starts, leaving events queued for the next visit. A Web Worker has no document, so the function does nothing there.
  */
 export function flushWhenHidden(collector: Collector): void {
   if (typeof document === "undefined") {
