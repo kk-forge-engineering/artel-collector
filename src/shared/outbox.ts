@@ -183,14 +183,16 @@ export function newOutbox({
     await storage.set(RETRY_AT_KEY, String(clock.now() + longest));
   }
 
-  /** Defers the send if another context stored a wait. The caller holds the lock. */
-  async function deferForRetry(): Promise<boolean> {
-    const wait = await retryWaitMs();
-    if (wait === 0) {
-      return false;
-    }
-    sendWithin(wait);
-    return true;
+  /** Checks the shared retry wait under the same lock as the lease or request start. */
+  function whenReady<T>(operation: () => Promise<T>): Promise<T | "deferred"> {
+    return lock(async () => {
+      const wait = await retryWaitMs();
+      if (wait > 0) {
+        sendWithin(wait);
+        return "deferred";
+      }
+      return operation();
+    });
   }
 
   /**
@@ -198,12 +200,11 @@ export function newOutbox({
    * when the send stops goes back to the queue.
    */
   async function sendLeased(): Promise<void> {
-    const batch = await lock(async () =>
-      (await deferForRetry())
-        ? undefined
-        : { forgets: await queue.forgets(), leased: await queue.lease(leaseTerms()) },
-    );
-    if (batch === undefined) {
+    const batch = await whenReady(async () => ({
+      forgets: await queue.forgets(),
+      leased: await queue.lease(leaseTerms()),
+    }));
+    if (batch === "deferred") {
       return;
     }
     const { forgets, leased } = batch;
@@ -243,21 +244,16 @@ export function newOutbox({
         await lock(async () => queue.removeForget(id));
         continue;
       }
-      const request = await lock(async () => {
-        if (await deferForRetry()) {
-          return undefined;
-        }
-        return {
-          answer: deliver({
-            body: JSON.stringify({ key, id }),
-            transport: forgetTransport,
-            what: "a forget",
-            reportError,
-            clock,
-          }),
-        };
-      });
-      if (request === undefined) {
+      const request = await whenReady(async () => ({
+        answer: deliver({
+          body: JSON.stringify({ key, id }),
+          transport: forgetTransport,
+          what: "a forget",
+          reportError,
+          clock,
+        }),
+      }));
+      if (request === "deferred") {
         return false;
       }
       const { isSettled, askedWaitMs } = await request.answer;
@@ -279,10 +275,7 @@ export function newOutbox({
     item: QueuedEnvelope,
   ): Promise<{ answer: ReturnType<typeof deliver> } | "deferred" | undefined> {
     const identity = item.awaitsId === true ? await identify() : undefined;
-    return lock(async () => {
-      if (await deferForRetry()) {
-        return "deferred";
-      }
+    return whenReady(async () => {
       const sealed = await queue.seal(item.qid, leaseTerms(), mayLeave, identity);
       if (sealed === undefined) {
         return undefined;

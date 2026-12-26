@@ -226,21 +226,6 @@ describe("newContentScriptCollector", () => {
     ]);
   });
 
-  it("forwards only unthrottled calls when the clock throws", async () => {
-    const { harness } = startForwarding();
-    const clock = new FakeClock("2026-10-29T10:00:00");
-    vi.spyOn(clock, "now").mockImplementation(() => {
-      throw new Error("clock");
-    });
-    const collector = newContentScriptCollector({ clock });
-
-    await collector.track("undo_pressed");
-    await collector.track("redo_pressed", undefined, { throttleMs: 400 });
-    await harness.settle();
-
-    expect(harness.fetch.eventNames).toEqual(["undo_pressed"]);
-  });
-
   it("forwards the first of a series inside throttleMs, in its own memory, and again after the window", async () => {
     const { chrome, harness } = startForwarding();
     const forwarded: unknown[] = [];

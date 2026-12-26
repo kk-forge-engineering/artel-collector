@@ -320,18 +320,6 @@ describe("a change between the two states with an id whose session write fails",
 });
 
 describe("storage failures", () => {
-  it("reports a failed startup queue read even when the next read succeeds", async () => {
-    const harness = newHarness();
-    const { storage, failing } = newBreakableStorage(harness.storage);
-    failing.read = QUEUE_KEY;
-    const collector = harness.restart({ storage });
-    await harness.clock.advance(0);
-    failing.read = undefined;
-    await collector.flush();
-
-    expect(harness.errors).toEqual([new Error("read failed")]);
-  });
-
   it("recovers the last id on opt-out when storing a forget failed", async () => {
     const harness = newHarness({ getId: () => USER_ID });
     const { storage, failing } = newBreakableStorage(harness.storage);

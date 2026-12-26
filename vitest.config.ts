@@ -2,8 +2,6 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    // Cached imports can still point to the previous package.json exports after a mapping changes.
-    fsModuleCache: false,
     include: ["src/**/*.unit.test.ts"],
     // The tests run in New York time, a zone west of UTC with daylight saving.
     // The tests then catch a local date that differs from the UTC date near
