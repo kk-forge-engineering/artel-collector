@@ -3,7 +3,7 @@ import { newMemoryStorage, type StorageAdapter } from "./exports.js";
 import { KEY, newHarness, VERSION, storageKey } from "#tests/harness.js";
 
 const DAY = "2026-10-29";
-const FIELDS = { key: KEY, platform: "extension", version: VERSION, session: "k3j9x2m1qa0b" };
+const FIELDS = { key: KEY, platform: "extension", version: VERSION };
 
 /** Returns `count` queued envelopes with these fields, each holding `event`, with queue ids from `first` on. */
 function queued(count: number, fields: object, event: object, first = 0): object[] {
