@@ -22,7 +22,7 @@ const TIMEOUT_MS = 30_000;
 
 /**
  * Returns a transport that posts each body to `endpoint` with `fetch`. The transport resolves to the status and the raw
- * `Retry-After` header, or to status 0 when a request fails or takes over 30 seconds.
+ * `Retry-After` header. A hidden redirect gives 300. A failure or timeout after 30 seconds gives 0.
  */
 export function newFetchTransport(
   endpoint: string,
@@ -34,6 +34,7 @@ export function newFetchTransport(
     try {
       const response = await fetch(endpoint, {
         method: "POST",
+        redirect: "manual",
         // This type skips a CORS preflight. The intake reads the body as JSON.
         headers: { "content-type": "text/plain;charset=UTF-8" },
         body,
@@ -45,6 +46,10 @@ export function newFetchTransport(
         keepalive: true,
         signal: timeout.signal,
       });
+      // Browsers hide the redirect status as 0, which would retry the request.
+      if (response.type === "opaqueredirect") {
+        return { status: 300 };
+      }
       const retryAfter = response.headers.get("Retry-After");
       return { status: response.status, ...(retryAfter !== null && { retryAfter }) };
     } catch {

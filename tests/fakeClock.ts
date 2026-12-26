@@ -27,14 +27,9 @@ export class FakeClock implements Clock {
     };
   };
 
-  /**
-   * Moves the time forward by `ms` and fires each timer that falls due, in due order. After each timer, waits until the
-   * work that timer started settles.
-   */
+  /** Advances by ms and fires due timers in order, yielding one event loop turn after each. */
   async advance(ms: number): Promise<void> {
     const target = this.current + ms;
-    // Work the test started, such as an answer it just gave, settles first. On a real host, that work settles before
-    // any timer fires.
     await settleWork();
     for (let timer = this.nextDue(target); timer !== undefined; timer = this.nextDue(target)) {
       this.timers.delete(timer);
@@ -79,10 +74,7 @@ export class FakeClock implements Clock {
   }
 }
 
-/**
- * Waits one turn of the host's real event loop. By then, the promises that the test or the fired timer started have
- * settled.
- */
+/** Yields one turn of the host's event loop. */
 function settleWork(): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, 0);

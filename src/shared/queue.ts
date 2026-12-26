@@ -14,10 +14,7 @@ export const QUEUE_KEY = "queue";
 /** Names the ids of the stored forget requests, a JSON list. */
 const FORGETS_KEY = "forgets";
 const MAX_ENVELOPE_EVENTS = 100;
-/**
- * The largest request body, under 64 KiB with some margin. A keepalive request and the intake both refuse a larger
- * body.
- */
+/** Limits appends before sealing, leaving room under the 64 KiB keepalive and intake limit. */
 const MAX_ENVELOPE_BYTES = 60_000;
 const MAX_QUEUED_ENVELOPES = 20;
 /**
@@ -81,9 +78,9 @@ interface HealthChannel {
  */
 export interface Queue {
   /**
-   * Adds the event to the newest envelope with the same fields while it has no body and stays within 100 events and 60
-   * kB, else to a new one. An `opted_out` takes an envelope of its own. Resolves to whether that envelope holds 100
-   * events, and to what the queue dropped: the oldest envelope past 20.
+   * Appends to a matching open envelope within 100 events and 60 kB. Each opt-out stands alone.
+   * Keeps the newest two opt-outs, then the newest others up to 20 total. Returns whether the last
+   * envelope is full and the unsent non-opt-out envelopes dropped.
    */
   add(
     fields: Omit<Envelope, "events">,
@@ -145,11 +142,7 @@ export function newQueue({
   random: Random;
   reportError: (error: unknown) => void;
 }): Queue {
-  /**
-   * Returns the stored envelopes. A stored queue that is no JSON list is reported once and dropped. An item without a
-   * queue id and an envelope with a list of events is skipped, so a value another script wrote never makes a method
-   * throw.
-   */
+  /** Skips malformed items. Reports and clears a stored queue that is not a JSON list. */
   async function read(): Promise<QueuedEnvelope[]> {
     const queued = parseQueue(await storage.get(QUEUE_KEY));
     if (queued === undefined) {
@@ -352,10 +345,7 @@ export function newQueue({
   };
 }
 
-/**
- * Returns the envelopes of a stored queue, oldest first, or undefined for a value that is no JSON list. It skips an item
- * without a queue id and an envelope with a list of events.
- */
+/** Returns valid items oldest first, or undefined when the stored queue is not a JSON list. */
 export function parseQueue(stored: string | undefined): QueuedEnvelope[] | undefined {
   let queued: unknown;
   try {
@@ -414,10 +404,20 @@ function isQueuedEnvelope(value: unknown): value is QueuedEnvelope {
     return false;
   }
   const envelope: unknown = Reflect.get(value, "envelope");
+  if (typeof envelope !== "object" || envelope === null) {
+    return false;
+  }
+  const events: unknown = Reflect.get(envelope, "events");
   return (
-    typeof envelope === "object" &&
-    envelope !== null &&
-    Array.isArray(Reflect.get(envelope, "events"))
+    Array.isArray(events) &&
+    events.length > 0 &&
+    events.every(
+      (event: unknown) =>
+        typeof event === "object" &&
+        event !== null &&
+        typeof Reflect.get(event, "name") === "string" &&
+        typeof Reflect.get(event, "day") === "string",
+    )
   );
 }
 

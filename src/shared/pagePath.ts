@@ -16,7 +16,7 @@ const MAX_DECODING_PASSES = 2;
 const AT_SIGN = /[@＠﹫]/u;
 const IPV4 = /(?<!\d)\d{1,3}(?:\.\d{1,3}){3}(?!\d)/;
 const IPV6_FULL = /(?:[\da-f]{1,4}:){7}[\da-f]{1,4}/i;
-const NON_WORD = /[^\w:]+/;
+const NON_WORD = /[^\da-z:]+/i;
 const HEX_AND_COLONS = /^[\da-f:]+$/i;
 /** A scheme and `://`, as in `next=https://site.com`. */
 const SCHEME_SLASHES = /[\da-z+.-]:\/\//i;
@@ -117,10 +117,9 @@ function withoutAddresses(path: string): string {
  * or it ends in a scheme's colon before an empty segment.
  */
 function startsUrl(texts: readonly string[], next: string | undefined): boolean {
-  const [written = ""] = texts;
   return (
     texts.some((text) => SCHEME_SLASHES.test(text) || SPECIAL_SCHEME.test(text)) ||
-    (next === "" && SCHEME_END.test(written))
+    (next === "" && texts.some((text) => SCHEME_END.test(text)))
   );
 }
 

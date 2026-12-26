@@ -22,32 +22,19 @@ function newTestQueue(storage = newMemoryStorage()): ReturnType<typeof newQueue>
   });
 }
 
-describe("leases", () => {
-  it("keeps the lease another holder took after ours ran out when we release", async () => {
-    const queue = newTestQueue();
-    await queue.add(FIELDS, EVENT);
-    const [ours] = await queue.lease(FIRST_LEASE);
-    await queue.lease({ holder: "second", now: 61_000, until: 121_000 });
+it("prevents the previous holder from releasing or sealing a renewed lease", async () => {
+  const queue = newTestQueue();
+  await queue.add(FIELDS, EVENT);
+  const [ours] = await queue.lease(FIRST_LEASE);
+  const [theirs] = await queue.lease({ holder: "second", now: 61_000, until: 121_000 });
+  const qid = ours?.qid ?? "";
+  expect(theirs?.qid).toBe(qid);
 
-    await queue.release("first", [ours?.qid ?? ""]);
+  await queue.release("first", [qid]);
 
-    expect(await queue.lease({ holder: "third", now: 62_000, until: 122_000 })).toHaveLength(0);
-  });
-
-  it("refuses to seal an envelope another holder took after our lease ran out", async () => {
-    const queue = newTestQueue();
-    await queue.add(FIELDS, EVENT);
-    const [ours] = await queue.lease(FIRST_LEASE);
-    await queue.lease({ holder: "second", now: 61_000, until: 121_000 });
-
-    expect(
-      await queue.seal(
-        ours?.qid ?? "",
-        { holder: "first", now: 62_000, until: 122_000 },
-        async () => true,
-      ),
-    ).toBeUndefined();
-  });
+  const next = { now: 62_000, until: 122_000 };
+  expect(await queue.lease({ holder: "third", ...next })).toHaveLength(0);
+  expect(await queue.seal(qid, { holder: "first", ...next }, async () => true)).toBeUndefined();
 });
 
 describe("stored queue", () => {
