@@ -100,7 +100,12 @@ export interface Queue {
    * `identity` first. The first seal stores the body, with the queue id as `batch`. Resolves to undefined when the
    * envelope is gone or another holder took it, as after an opt-out, a forget or an expired lease.
    */
-  seal(qid: string, terms: LeaseTerms, identity?: Identity): Promise<SealedEnvelope | undefined>;
+  seal(
+    qid: string,
+    terms: LeaseTerms,
+    mayLeave: (item: QueuedEnvelope) => Promise<boolean>,
+    identity?: Identity,
+  ): Promise<SealedEnvelope | undefined>;
   /** Drops an envelope the intake took or refused for good. */
   remove(qid: string): Promise<void>;
   /** Ends the lease of `holder` on these envelopes, which keep their place. */
@@ -260,12 +265,13 @@ export function newQueue({
       return free;
     },
 
-    seal: async (qid, terms, identity) => {
+    seal: async (qid, terms, mayLeave, identity) => {
       const items = await read();
       const item = items.find((candidate) => candidate.qid === qid);
       if (
         item === undefined ||
         !isFree(item, terms) ||
+        !(await mayLeave(item)) ||
         (item.awaitsId === true && identity === undefined)
       ) {
         return undefined;
@@ -415,10 +421,11 @@ function isQueuedEnvelope(value: unknown): value is QueuedEnvelope {
   );
 }
 
-function isHealthEnvelope(
-  item: QueuedEnvelope,
-  { key, platform, errorCodes }: HealthChannel,
-): boolean {
+function isPrimaryLanguage(value: unknown): boolean {
+  return value === undefined || (isLanguage(value) && value === primaryLanguage(value));
+}
+
+function isAnonymousEnvelope(item: QueuedEnvelope, key: string, platform: Platform): boolean {
   const { envelope } = item;
   return (
     item.awaitsId !== true &&
@@ -426,14 +433,39 @@ function isHealthEnvelope(
     envelope.key === key &&
     envelope.platform === platform &&
     isVersion(envelope.version) &&
-    (envelope.ui_language === undefined ||
-      (isLanguage(envelope.ui_language) &&
-        envelope.ui_language === primaryLanguage(envelope.ui_language))) &&
+    isPrimaryLanguage(envelope.ui_language) &&
+    (item.body === undefined || item.body === bodyOf(item))
+  );
+}
+
+/** Only a single anonymous opt-out may leave after consent is withdrawn. */
+export function isOptOutEnvelope(item: QueuedEnvelope, key: string, platform: Platform): boolean {
+  const { envelope } = item;
+  const [event] = envelope.events;
+  return (
+    isAnonymousEnvelope(item, key, platform) &&
+    isPrimaryLanguage(envelope.browser_language) &&
+    Object.keys(envelope).every((name) =>
+      ["key", "platform", "version", "ui_language", "browser_language", "events"].includes(name),
+    ) &&
+    envelope.events.length === 1 &&
+    event?.name === LifecycleEvent.OptedOut &&
+    typeof event.day === "string" &&
+    Object.keys(event).length === 2
+  );
+}
+
+function isHealthEnvelope(
+  item: QueuedEnvelope,
+  { key, platform, errorCodes }: HealthChannel,
+): boolean {
+  const { envelope } = item;
+  return (
+    isAnonymousEnvelope(item, key, platform) &&
     Object.keys(envelope).every((name) =>
       ["key", "platform", "version", "ui_language", "events"].includes(name),
     ) &&
     envelope.events.length > 0 &&
-    envelope.events.every((event) => isHealthEvent(event, errorCodes)) &&
-    (item.body === undefined || item.body === bodyOf(item))
+    envelope.events.every((event) => isHealthEvent(event, errorCodes))
   );
 }

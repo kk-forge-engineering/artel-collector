@@ -29,6 +29,29 @@ function bareOptions(platform: Platform = Platform.Extension): {
 }
 
 describe("the request", () => {
+  it("keeps the original channel when the product reuses its options", async () => {
+    const { clock, transport, fetch } = newHarness();
+    const options = {
+      ...bareOptions(),
+      clock,
+      transport,
+      mode: Mode.Identified,
+      getId: () => USER_ID,
+    };
+    const collector = newCollector(options);
+    options.key = "extension-bb131n3j11";
+
+    await collector.setState(Mode.Identified);
+    await collector.track("a");
+    await collector.flush();
+    await collector.setState("opted_out");
+
+    expect(fetch.requests.map(({ envelope }) => [envelope.key, envelope.id])).toEqual([
+      [KEY, USER_ID],
+      [KEY, undefined],
+    ]);
+  });
+
   it("posts the envelope as text/plain with keepalive to the endpoint", async () => {
     const harness = newHarness();
 

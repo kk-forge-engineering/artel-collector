@@ -41,7 +41,11 @@ describe("leases", () => {
     await queue.lease({ holder: "second", now: 61_000, until: 121_000 });
 
     expect(
-      await queue.seal(ours?.qid ?? "", { holder: "first", now: 62_000, until: 122_000 }),
+      await queue.seal(
+        ours?.qid ?? "",
+        { holder: "first", now: 62_000, until: 122_000 },
+        async () => true,
+      ),
     ).toBeUndefined();
   });
 });

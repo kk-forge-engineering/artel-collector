@@ -71,10 +71,8 @@ export function acceptedLanguage(
 }
 
 /**
- * Returns the platform and the version of the options. Throws a `TypeError` that names the option for options the
- * intake would refuse every envelope of, or that only a host outside TypeScript passes: a platform, a key or a version
- * the intake does not take, an endpoint that is not https, a transport that is not a function, and a browser on a
- * platform that names none. A mistake in the build then fails its first run and its tests.
+ * Returns the platform and version. Throws a TypeError for an invalid platform, key, version, transport,
+ * endpoint or browser option. Endpoints require HTTPS except on development hosts, where HTTP also works.
  */
 export function checkedBuild(options: CollectorOptions): Build {
   checkOptions(options);

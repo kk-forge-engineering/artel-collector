@@ -416,7 +416,7 @@ describe("getState over a failing storage", () => {
     expect(harness.errors).toEqual([new Error("install day unavailable")]);
   });
 
-  it("resolves to anonymous and reports the failure", async () => {
+  it("reports both startup and getState failures and resolves to anonymous", async () => {
     const storage: StorageAdapter = {
       get: () => Promise.reject(new Error("storage gone")),
       set: () => Promise.reject(new Error("storage gone")),
@@ -424,6 +424,6 @@ describe("getState over a failing storage", () => {
     const harness = newHarness({ storage, state: undefined });
 
     expect(await harness.collector.getState()).toBe(AnalyticsState.Anonymous);
-    expect(harness.errors).toEqual([new Error("storage gone")]);
+    expect(harness.errors).toEqual([new Error("storage gone"), new Error("storage gone")]);
   });
 });

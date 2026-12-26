@@ -318,3 +318,40 @@ describe("a change between the two states with an id whose session write fails",
     },
   );
 });
+
+describe("storage failures", () => {
+  it("reports a failed startup queue read even when the next read succeeds", async () => {
+    const harness = newHarness();
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    failing.read = QUEUE_KEY;
+    const collector = harness.restart({ storage });
+    await harness.clock.advance(0);
+    failing.read = undefined;
+    await collector.flush();
+
+    expect(harness.errors).toEqual([new Error("read failed")]);
+  });
+
+  it.each([USER_ID, undefined])(
+    "queues no forget if removing an event with id %s fails",
+    async (id) => {
+      let current: string | undefined = USER_ID;
+      const harness = newHarness({ getId: () => current });
+      const { storage, failing } = newBreakableStorage(harness.storage);
+      const collector = harness.restart({ storage });
+      await collector.track("sent");
+      await collector.flush();
+      current = id;
+      await collector.track("pending");
+      failing.write = QUEUE_KEY;
+      await collector.forget(USER_ID);
+      failing.write = undefined;
+      await collector.flush();
+
+      expect(harness.errors).toEqual([new Error("quota")]);
+      expect(harness.fetch.forgets).toEqual([]);
+      await collector.forget(USER_ID);
+      expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+    },
+  );
+});

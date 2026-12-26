@@ -9,6 +9,7 @@ import {
   RETRY_AT_KEY,
   RETRY_DELAY_MS,
   SEND_DELAY_MS,
+  storageKey,
   type Harness,
 } from "#tests/harness.js";
 import { newSharedLock } from "#tests/sharedLock.js";
@@ -125,6 +126,40 @@ describe("the retry wait across contexts", () => {
     expect(calls).toBe(5);
   });
 
+  it("pauses leased envelopes when another context stores a wait mid-send", async () => {
+    const harness: Harness = newHarness({
+      transport: async (body) => {
+        await harness.storage.set(RETRY_AT_KEY, String(harness.clock.now() + 120_000));
+        return harness.transport(body);
+      },
+    });
+    await harness.collector.track("a");
+    harness.clock.jumpMinutes(24 * 60);
+    await harness.collector.track("b");
+    await harness.collector.flush();
+    await harness.clock.advance(119_999);
+
+    expect(harness.fetch.eventNames).toEqual(["a"]);
+    await harness.clock.advance(1);
+    expect(harness.fetch.eventNames).toEqual(["a", "b"]);
+  });
+
+  it("resumes pending forgets when a wait stored during the first request ends", async () => {
+    const harness: Harness = newHarness({
+      transport: async (body) => {
+        await harness.storage.set(RETRY_AT_KEY, String(harness.clock.now() + 120_000));
+        return harness.transport(body);
+      },
+    });
+    await harness.storage.set(storageKey("forgets"), JSON.stringify(["first", "second"]));
+    await harness.collector.flush();
+    await harness.clock.advance(119_999);
+
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual(["first"]);
+    await harness.clock.advance(1);
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual(["first", "second"]);
+  });
+
   it("holds a flush of another context until the wait the intake asked for is over, then sends", async () => {
     const { harness, times } = newAnsweringHarness([() => ({ status: 429, retryAfter: "30" })], {
       lock: newSharedLock(),
@@ -231,17 +266,15 @@ describe("the retry wait after the clock was set back", () => {
 
 describe("an opt-out during a retry wait", () => {
   it("sends the opted_out at the end of the wait, not at once", async () => {
-    const { harness, times } = newAnsweringHarness([() => ({ status: 429, retryAfter: "3" })]);
-    await harness.collector.track("a");
-    await harness.clock.advance(0);
-
-    await harness.collector.setState(AnalyticsState.OptedOut);
-    const sentAtOnce = times.length;
-    await harness.clock.advance(3_000);
-
-    // The opt-out dropped a, so the one request after the wait carries the opted_out.
-    expect(sentAtOnce).toBe(1);
-    expect(times).toHaveLength(2);
+    const { collector, clock, fetch } = newHarness();
+    fetch.respondNextWith(429, 1, { "Retry-After": "3" });
+    await collector.track("a");
+    await clock.advance(0);
+    await collector.setState(AnalyticsState.OptedOut);
+    await clock.advance(2_999);
+    expect(fetch.eventNames).toEqual(["a"]);
+    await clock.advance(1);
+    expect(fetch.eventNames).toEqual(["a", "opted_out"]);
   });
 });
 

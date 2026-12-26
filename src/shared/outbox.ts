@@ -74,7 +74,7 @@ export function newOutbox({
   transport: Transport;
   /** Delivers a forget request, whose body is `{ key, id }`. */
   forgetTransport: Transport;
-  /** The longest an event waits in the queue before a send starts. */
+  /** The batching delay before a send. */
   sendDelayMs: number;
   /**
    * Resolves to the user that an envelope awaiting an id will name, or to undefined while the product does not know the
@@ -183,22 +183,30 @@ export function newOutbox({
     await storage.set(RETRY_AT_KEY, String(clock.now() + longest));
   }
 
+  /** Defers the send if another context stored a wait. The caller holds the lock. */
+  async function deferForRetry(): Promise<boolean> {
+    const wait = await retryWaitMs();
+    if (wait === 0) {
+      return false;
+    }
+    sendWithin(wait);
+    return true;
+  }
+
   /**
    * Leases what is queued and sends it, or schedules the send for the end of the retry wait. An envelope not settled
    * when the send stops goes back to the queue.
    */
   async function sendLeased(): Promise<void> {
-    const { waitMs, forgets, leased } = await lock(async () => {
-      const wait = await retryWaitMs();
-      return wait > 0
-        ? { waitMs: wait, forgets: [], leased: [] }
-        : { waitMs: 0, forgets: await queue.forgets(), leased: await queue.lease(leaseTerms()) };
-    });
-    if (waitMs > 0) {
-      // The pending retry of this context sends at the end of the wait. Without one, a send of its own does.
-      sendWithin(waitMs);
+    const batch = await lock(async () =>
+      (await deferForRetry())
+        ? undefined
+        : { forgets: await queue.forgets(), leased: await queue.lease(leaseTerms()) },
+    );
+    if (batch === undefined) {
       return;
     }
+    const { forgets, leased } = batch;
     const unsettled = new Set(leased.map((item) => item.qid));
     try {
       if (await sendForgets(forgets)) {
@@ -235,13 +243,24 @@ export function newOutbox({
         await lock(async () => queue.removeForget(id));
         continue;
       }
-      const { isSettled, askedWaitMs } = await deliver({
-        body: JSON.stringify({ key, id }),
-        transport: forgetTransport,
-        what: "a forget",
-        reportError,
-        clock,
+      const request = await lock(async () => {
+        if (await deferForRetry()) {
+          return undefined;
+        }
+        return {
+          answer: deliver({
+            body: JSON.stringify({ key, id }),
+            transport: forgetTransport,
+            what: "a forget",
+            reportError,
+            clock,
+          }),
+        };
       });
+      if (request === undefined) {
+        return false;
+      }
+      const { isSettled, askedWaitMs } = await request.answer;
       if (!isSettled) {
         await waitForRetry(askedWaitMs);
         return false;
@@ -258,13 +277,13 @@ export function newOutbox({
    */
   async function startRequest(
     item: QueuedEnvelope,
-  ): Promise<{ answer: ReturnType<typeof deliver> } | undefined> {
+  ): Promise<{ answer: ReturnType<typeof deliver> } | "deferred" | undefined> {
     const identity = item.awaitsId === true ? await identify() : undefined;
     return lock(async () => {
-      if (!(await mayLeave(item))) {
-        return undefined;
+      if (await deferForRetry()) {
+        return "deferred";
       }
-      const sealed = await queue.seal(item.qid, leaseTerms(), identity);
+      const sealed = await queue.seal(item.qid, leaseTerms(), mayLeave, identity);
       if (sealed === undefined) {
         return undefined;
       }
@@ -288,6 +307,9 @@ export function newOutbox({
   async function sendInOrder(leased: QueuedEnvelope[], unsettled: Set<string>): Promise<void> {
     for (const item of leased) {
       const request = await startRequest(item);
+      if (request === "deferred") {
+        return;
+      }
       if (request === undefined) {
         continue;
       }

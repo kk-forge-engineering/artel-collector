@@ -137,7 +137,7 @@ describe("a host outside TypeScript", () => {
     await expect(collector.track("Not_a_name")).resolves.toBeUndefined();
   });
 
-  it("reports a storage failure that is not an Error as an Error", async () => {
+  it("reports non-Error failures at startup and track as Errors", async () => {
     const harness = newHarness();
     const storage: StorageAdapter = {
       get: async () => {
@@ -148,7 +148,7 @@ describe("a host outside TypeScript", () => {
 
     await harness.restart({ storage }).track("report_exported");
 
-    expect(harness.errors).toEqual([new Error("quota")]);
+    expect(harness.errors).toEqual([new Error("quota"), new Error("quota")]);
   });
 });
 

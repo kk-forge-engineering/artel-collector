@@ -27,7 +27,13 @@ import { newInstallState } from "./installState.js";
 import { exclusive } from "./lock.js";
 import { newOutbox } from "./outbox.js";
 import { newPageReader, notePageReader, type PageRead, type PageReader } from "./page.js";
-import { namesUser, newQueue, type Identity, type QueuedEnvelope } from "./queue.js";
+import {
+  isOptOutEnvelope,
+  namesUser,
+  newQueue,
+  type Identity,
+  type QueuedEnvelope,
+} from "./queue.js";
 import {
   carriesPage,
   channelTakes,
@@ -78,7 +84,7 @@ export function newCoreCollector({
   const { key, mode } = options;
   const { clock, random } = host;
   const transports = transportsOf(options, host.newTransport);
-  const storage = newChannelStorage(newStringStorage(options.storage), options.key);
+  const storage = newChannelStorage(newStringStorage(options.storage), key);
   const reportError = (error: unknown): void => reportTo(options.onError, error);
   const lock = exclusive(options.lock);
   const getId = options.mode === Mode.Identified ? usableId(options.getId, reportError) : undefined;
@@ -106,7 +112,7 @@ export function newCoreCollector({
     identify: () => lock(async () => identityIn(await currentFields())),
     mayLeave: async (item) => {
       if (item.isOptOut === true) {
-        return true;
+        return !health && isOptOutEnvelope(item, key, product.platform);
       }
       const { recordsEvents, idKind } = await currentFields();
       return recordsEvents && (idKind !== undefined || !namesUser(item));
@@ -127,7 +133,7 @@ export function newCoreCollector({
 
   const throttle = newThrottle(clock, reportError);
 
-  // The install day is the local date of the first call of any method, so it waits on no particular event.
+  // Pending requests or the first call that reaches storage start the collector.
   let started = false;
 
   /**
@@ -344,7 +350,7 @@ export function newCoreCollector({
       const { browser, ...id } = identity ?? {};
       dropped = await outbox.add(
         {
-          key: options.key,
+          key,
           ...fields.product,
           ...(browser !== undefined && { browser }),
           ...(stamp.session !== undefined && { session: stamp.session }),
@@ -380,7 +386,7 @@ export function newCoreCollector({
   async function recordOptOut(): Promise<void> {
     const fields = fieldsIn(CollectionState.OptedOut);
     const dropped = await outbox.add(
-      { key: options.key, ...fields.product },
+      { key, ...fields.product },
       { name: LifecycleEvent.OptedOut, day: formatDay(localDateAt(clock.now())) },
     );
     await giveBack(dropped);
@@ -399,8 +405,7 @@ export function newCoreCollector({
    */
   async function sendWhatIsLeft(): Promise<void> {
     await lock(async () => {
-      // Startup reports a queue read failure on the next call that needs the queue.
-      if (await queue.holdsRequests().catch(() => false)) {
+      if (await queue.holdsRequests()) {
         await startOnce();
       }
     }).catch(reportError);
@@ -511,7 +516,6 @@ export function newCoreCollector({
         return;
       }
       const hasRequest = await serialize(async () => {
-        await queueForget(id);
         // The intake deletes the id's events, so each envelope of the id gives back its marks, sent or not.
         await giveBack(await queue.removeId(id));
         // The events that wait for an id after the last user are that user's, so they go with it. The next id counts
@@ -520,6 +524,7 @@ export function newCoreCollector({
           await giveBack(await queue.removeIdentified());
           await install.forgetLastId();
         }
+        await queueForget(id);
         return true;
       }, false);
       if (hasRequest) {
@@ -549,7 +554,7 @@ export function newCoreCollector({
   return collector;
 }
 
-/** Returns the longest an event waits in the queue before a send starts, as the options set it. */
+/** Returns the batching delay in milliseconds. */
 export function sendDelayMsOf({
   sendDelaySeconds,
 }: Pick<CollectorOptions, "sendDelaySeconds">): number {

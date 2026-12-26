@@ -73,7 +73,7 @@ export interface CommonOptions {
   storage: StorageAdapter;
   /** Minutes without events that end a session, 10 by default. */
   sessionIdleMinutes?: number | undefined;
-  /** The longest an event waits in the queue before a send starts, 5 seconds by default. */
+  /** Batching delay in seconds, 5 by default. Retries can take longer. */
   sendDelaySeconds?: number | undefined;
   /** Time and timers, the host's own by default. */
   clock?: Clock | undefined;
@@ -214,10 +214,9 @@ export interface Collector<M extends Mode = Mode> {
    */
   flush(): Promise<void>;
   /**
-   * Drops this id's queued events and asks the intake to delete the id's events, after this collector's request in
-   * progress. For the last id, it also drops the events that wait for an id, and the next id counts as another user.
-   * The collector stores the request until the intake answers it. The intake also deletes the user's events that arrive
-   * within a minute after the forget, such as a request from another context.
+   * Drops this id's queued events. For the last id, it also drops waiting events and treats the next id as a new user.
+   * Test keys stop here. Live keys queue deletion after any current send and keep the request until answered.
+   * The intake also deletes events for this id that arrive within a minute after deletion.
    */
   forget(id: string): Promise<void>;
   /**
