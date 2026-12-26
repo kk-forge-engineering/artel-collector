@@ -307,7 +307,6 @@ describe("failures", () => {
     });
     other = harness.restart();
     await harness.collector.track("a");
-    harness.clock.jumpMinutes(11);
     await harness.restart({ version: "4.2.1" }).track("b");
 
     await harness.collector.flush();
@@ -341,7 +340,6 @@ describe("failures", () => {
       },
     });
     await harness.collector.track("a");
-    harness.clock.jumpMinutes(11);
     await harness.restart({ version: "4.2.1" }).track("b");
 
     await harness.collector.flush();

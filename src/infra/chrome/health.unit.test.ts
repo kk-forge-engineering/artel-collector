@@ -252,13 +252,12 @@ describe("the app health entrypoint", () => {
       QUEUE_KEY,
       JSON.stringify([
         {
-          qid: "old",
+          qid: "0123456789abcdef",
           envelope: {
             key: KEY,
             platform: "extension",
             version: "3.1.0",
-            session: "old",
-            events: [],
+            events: [{ name: "old_event", day: new Date().toISOString().slice(0, 10) }],
           },
         },
       ]),
@@ -335,12 +334,11 @@ describe("the app health entrypoint", () => {
       QUEUE_KEY,
       JSON.stringify([
         {
-          qid: "old",
+          qid: "0123456789abcdef",
           envelope: {
             key: KEY,
             platform: "extension",
             version: "3.1.0",
-            session: "oldsession",
             events: [{ name: "old_event", day: new Date().toISOString().slice(0, 10) }],
           },
         },
@@ -352,6 +350,18 @@ describe("the app health entrypoint", () => {
     await health.flush();
 
     expect(fetch.eventNames).toEqual(["operation"]);
+  });
+
+  it("drops a pending forget from the ordinary extension without sending it", async () => {
+    const { chrome, fetch } = setup();
+    const forgetsKey = storageKey("forgets");
+    chrome.items.set(forgetsKey, JSON.stringify([USER_ID]));
+    const health = newHealthCollector({ key: KEY, origin: ORIGIN });
+
+    await health.flush();
+
+    expect(chrome.items.get(forgetsKey)).toBe("[]");
+    expect(fetch.forgets).toEqual([]);
   });
 
   it("starts a new session for another account after health used the channel", async () => {

@@ -105,11 +105,9 @@ describe("marks of events the collector drops", () => {
     let id: string | undefined;
     const harness = newHarness({ getId: () => id });
     await harness.collector.installed();
-    await harness.collector.track("used");
-    for (let index = 0; index < 20; index++) {
-      // Each event after ten idle minutes opens a new session, so a new envelope.
-      await harness.clock.advance(11 * 60_000);
-      await harness.collector.track("opened");
+    await harness.collector.track("first_use");
+    for (let index = 1; index <= 20; index++) {
+      await harness.restart({ version: `4.2.${index}` }).track("opened");
     }
 
     id = "alice";
@@ -117,6 +115,7 @@ describe("marks of events the collector drops", () => {
     await harness.collector.track("used");
     await harness.collector.flush();
 
+    expect(harness.fetch.eventNames).not.toContain("first_use");
     expect(harness.fetch.eventNames.filter((name) => name === "installed")).toHaveLength(1);
     expect(harness.fetch.events.filter((event) => event.first !== undefined)).toEqual([
       expect.objectContaining({ name: "used", first: ALL_PERIODS }),

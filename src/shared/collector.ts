@@ -255,11 +255,15 @@ export function newCoreCollector({
     if (isUntaken) {
       await install.setState(CollectionState.Anonymous);
     }
-    await giveBack(
-      await queue.discardIncompatible(
-        health && { key: options.key, platform: product.platform, errorCodes: healthErrorCodes },
-      ),
-    );
+    if (health) {
+      await giveBack(
+        await queue.discardNonHealth({
+          key,
+          platform: product.platform,
+          errorCodes: healthErrorCodes,
+        }),
+      );
+    }
     if (fieldsIn(state).idKind !== undefined) {
       return;
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AnalyticsState } from "./exports.js";
-import { KEY, newHarness, QUEUE_KEY, storageKey, USER_ID, VERSION } from "#tests/harness.js";
+import { newHarness, storageKey, USER_ID } from "#tests/harness.js";
 
 describe("session", () => {
   it("leaves session out of anonymous and opt-out envelopes and storage", async () => {
@@ -15,26 +15,6 @@ describe("session", () => {
     }
     expect(await harness.storage.get(storageKey("session"))).toBeUndefined();
     expect(await harness.storage.get(storageKey("session_seen"))).toBeUndefined();
-  });
-
-  it("drops a stored envelope that has a session and no id, and sends the others", async () => {
-    const harness = newHarness();
-    const envelope = { key: KEY, platform: "extension", version: VERSION };
-    const open = { ...envelope, session: "old", events: [{ name: "open", day: "2026-10-29" }] };
-    const sent = { ...open, events: [{ name: "sent", day: "2026-10-29" }] };
-    const other = { ...envelope, events: [{ name: "other", day: "2026-10-29" }] };
-    await harness.storage.set(
-      QUEUE_KEY,
-      JSON.stringify([
-        { qid: "sealed", envelope: sent, body: JSON.stringify({ ...sent, batch: "sealed" }) },
-        { qid: "open", envelope: open },
-        { qid: "other", envelope: other },
-      ]),
-    );
-
-    await harness.restart().flush();
-
-    expect(harness.fetch.eventNames).toEqual(["other"]);
   });
 
   it("keeps one session id of 12 characters from [0-9a-z] while the user stays active", async () => {

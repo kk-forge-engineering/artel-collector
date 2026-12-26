@@ -86,12 +86,13 @@ describe("delivery guarantees", () => {
   it("renews the lease before each request, so a long send keeps other contexts off its later envelopes", async () => {
     const lock = newSharedLock();
     let other: Collector | undefined;
-    const sent: string[] = [];
+    const sent: string[][] = [];
     const harness = newHarness({
+      getId: () => USER_ID,
       lock,
       transport: async (body) => {
         const names = eventNamesIn(body);
-        sent.push(...names);
+        sent.push(names);
         // Each request takes 25 s, so the other context sends at 75 s. The first lease covered one minute, so only a
         // renewed lease keeps the other context off the envelope of c.
         harness.clock.jumpMinutes(25 / 60);
@@ -111,7 +112,7 @@ describe("delivery guarantees", () => {
 
     await harness.collector.flush();
 
-    expect(sent).toEqual(["a", "b", "c"]);
+    expect(sent).toEqual([["a"], ["b"], ["c"]]);
   });
 
   it("keeps an envelope in storage while its request is on its way, so a host stopped mid-send loses nothing", async () => {
@@ -343,13 +344,13 @@ describe("batch key", () => {
 
     await harness.collector.track("a");
     await harness.settle();
-    harness.clock.jumpMinutes(11);
     await harness.collector.track("b");
     await harness.collector.flush();
 
     const [first, retry, other] = harness.fetch.requests.map((request) => request.envelope.batch);
     expect(first).toMatch(/^[0-9A-Za-z_-]{1,64}$/);
     expect(retry).toBe(first);
+    expect(other).toMatch(/^[0-9A-Za-z_-]{1,64}$/);
     expect(other).not.toBe(first);
   });
 

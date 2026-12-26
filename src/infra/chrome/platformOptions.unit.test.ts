@@ -229,13 +229,20 @@ describe("options only untyped code passes", () => {
   );
 
   it("keeps a session 10 minutes for a session idle time of NaN", async () => {
-    const harness = newHarness({ sessionIdleMinutes: Number.NaN, sendDelaySeconds: 0 });
+    const harness = newHarness({
+      getId: () => USER_ID,
+      sessionIdleMinutes: Number.NaN,
+      sendDelaySeconds: 0,
+    });
 
     await harness.collector.track("a");
     await harness.clock.advance(9 * 60_000);
     await harness.collector.track("b");
     await harness.clock.advance(0);
 
-    expect(new Set(harness.fetch.requests.map((request) => request.envelope.session)).size).toBe(1);
+    const [first, second] = harness.fetch.requests.map((request) => request.envelope.session);
+    expect(harness.fetch.eventNamesByRequest).toEqual([["a"], ["b"]]);
+    expect(first).toBeTypeOf("string");
+    expect(second).toBe(first);
   });
 });

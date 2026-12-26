@@ -18,7 +18,7 @@ export interface Envelope {
   version: string;
   browser_language?: string;
   ui_language?: string;
-  session: string;
+  session?: string;
   id?: string;
   id_kind?: string;
   batch?: string;
