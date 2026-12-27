@@ -515,7 +515,8 @@ export function newCoreCollector({
       return hasRequest ? flush() : undefined;
     },
 
-    getState: () => serialize(currentState, CollectionState.Anonymous),
+    getState: () =>
+      serialize(currentState, health ? CollectionState.OptedOut : CollectionState.Anonymous),
 
     flush,
 

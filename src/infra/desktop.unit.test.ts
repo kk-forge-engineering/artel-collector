@@ -226,6 +226,18 @@ describe("newDesktopHealthCollector", () => {
     await vi.waitFor(() => expect(fetch.eventNames).toEqual(["installed", "operation"]));
   });
 
+  it("shows reports as off when startup cannot read the stored preference", async () => {
+    stubWebview();
+    await newDesktopHealthCollector(HEALTH_OPTIONS).setEnabled(false);
+    vi.spyOn(localStorage, "getItem").mockImplementation(() => {
+      throw new Error("read failed");
+    });
+
+    const restarted = newDesktopHealthCollector(HEALTH_OPTIONS);
+
+    expect(await restarted.isEnabled()).toBe(false);
+  });
+
   it("sends nothing once it is switched off, and stays off after a restart", async () => {
     const { fetch } = stubWebview();
     const health = newDesktopHealthCollector(HEALTH_OPTIONS);
