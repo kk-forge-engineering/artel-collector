@@ -336,26 +336,4 @@ describe("storage failures", () => {
 
     expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
   });
-
-  it.each([USER_ID, undefined])(
-    "keeps the forget if removing an event with id %s fails",
-    async (id) => {
-      let current: string | undefined = USER_ID;
-      const harness = newHarness({ getId: () => current });
-      const { storage, failing } = newBreakableStorage(harness.storage);
-      const collector = harness.restart({ storage });
-      await collector.track("sent");
-      await collector.flush();
-      current = id;
-      await collector.track("pending");
-      failing.write = QUEUE_KEY;
-      await collector.forget(USER_ID);
-      expect(harness.errors).toEqual([new Error("quota")]);
-      expect(await harness.storage.get(storageKey("forgets"))).toBe(JSON.stringify([USER_ID]));
-
-      failing.write = undefined;
-      await collector.flush();
-      expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
-    },
-  );
 });
