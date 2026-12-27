@@ -189,13 +189,12 @@ function withUninstallPage(
       ...collector,
       setState: async (state) => {
         changes++;
-        const change = collector.setState(state);
         if (state === CollectionState.OptedOut || state === CollectionState.Anonymous) {
           // A change of state can take 30 seconds or more, as for the opted_out or forget request it sends, and the
           // page must not carry the earlier state's fields meanwhile. The page alone carries fewer than any state's.
           await write(async () => undefined);
         }
-        await change;
+        await collector.setState(state);
         await refresh();
       },
     },

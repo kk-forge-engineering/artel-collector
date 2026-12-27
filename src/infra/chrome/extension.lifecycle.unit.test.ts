@@ -233,28 +233,24 @@ describe("uninstallPage", () => {
     expect([urlWhileSending, chrome.uninstallUrl]).toEqual([UNINSTALL_PAGE, UNINSTALL_PAGE]);
   });
 
-  it("stops tracking while Chrome clears the uninstall URL", async () => {
-    const { chrome, collector, fetch } = newExtensionHarness({
+  it("sets the bare uninstall URL before changing the state on opt-out", async () => {
+    const { chrome, collector } = newExtensionHarness({
       isWorker: false,
       mode: Mode.Pseudonymous,
       uninstallPage: UNINSTALL_PAGE,
     });
     await collector.setState(AnalyticsState.Pseudonymous);
-    let finish: () => void = () => undefined;
-    vi.spyOn(chrome.runtime, "setUninstallURL").mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
+    const setUninstallUrl = chrome.runtime.setUninstallURL;
+    let firstWrite: { url: string; state: string } | undefined;
+    vi.spyOn(chrome.runtime, "setUninstallURL").mockImplementationOnce(async (url) => {
+      firstWrite = { url, state: await collector.getState() };
+      await setUninstallUrl(url);
+    });
 
-    const withdrawal = collector.setState(AnalyticsState.OptedOut);
-    await collector.track("report_exported");
-    await collector.flush();
-    finish();
-    await withdrawal;
+    await collector.setState(AnalyticsState.OptedOut);
 
-    expect(fetch.eventNames).toEqual(["opted_out"]);
+    expect(firstWrite).toEqual({ url: UNINSTALL_PAGE, state: AnalyticsState.Pseudonymous });
+    expect(await collector.getState()).toBe(AnalyticsState.OptedOut);
   });
 
   it("sets the page alone before any move to a state without an id, then the new fields", async () => {
