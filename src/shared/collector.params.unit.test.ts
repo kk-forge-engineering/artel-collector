@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EventParams } from "./exports.js";
 import { newHarness, USER_ID } from "#tests/harness.js";
-import { fromUntypedHost } from "#tests/untypedHost.js";
+import { fromUntypedHost, unreadableParams } from "#tests/untypedHost.js";
 
 /** Tracks one event and returns the names sent and the messages reported. */
 async function tracked(
@@ -98,24 +98,13 @@ describe("a name outside TypeScript", () => {
   circular.self = circular;
 
   it.each([
-    ["a bigint", 10n],
-    ["a symbol", Symbol("event")],
-    ["a circular object", circular],
-  ])("resolves and reports a name that is %s", async (_, name) => {
-    const harness = newHarness();
-
-    await expect(harness.collector.track(fromUntypedHost(name))).resolves.toBeUndefined();
-    expect(harness.errors).toHaveLength(1);
-  });
-
-  it.each([
     ["bigint", 10n],
     ["symbol", Symbol("event")],
     ["object", circular],
-  ])("names a name JSON cannot write by its type, %s, in the report", async (type, name) => {
+  ])("resolves and reports an unprintable event name as %s", async (type, name) => {
     const harness = newHarness();
 
-    await harness.collector.track(fromUntypedHost(name));
+    await expect(harness.collector.track(fromUntypedHost(name))).resolves.toBeUndefined();
 
     expect(harness.errors).toEqual([
       new Error(`artel: event ${type} has a name the intake does not take, so it was not tracked`),
@@ -162,37 +151,20 @@ describe("reading the params", () => {
     expect(harness.errors).toEqual([]);
   });
 
-  it.each([
-    [
-      "a getter that throws",
-      {
-        get boom(): string {
-          throw new Error("getter");
-        },
-      },
-    ],
-    [
-      "a proxy whose keys throw",
-      new Proxy(
-        {},
-        {
-          ownKeys: () => {
-            throw new Error("getter");
-          },
-        },
-      ),
-    ],
-  ])("resolves and reports params with %s, and records nothing", async (_, params) => {
-    const harness = newHarness();
+  it.each(unreadableParams)(
+    "resolves and reports params with %s, and records nothing",
+    async (_, params) => {
+      const harness = newHarness();
 
-    await expect(harness.collector.track("a", params)).resolves.toBeUndefined();
-    await harness.settle();
+      await expect(harness.collector.track("a", params)).resolves.toBeUndefined();
+      await harness.settle();
 
-    expect(harness.fetch.requests).toEqual([]);
-    expect(harness.errors.map((error) => String(error))).toEqual([
-      'Error: artel: event "a" has params that could not be read, so it was not tracked',
-    ]);
-  });
+      expect(harness.fetch.requests).toEqual([]);
+      expect(harness.errors.map((error) => String(error))).toEqual([
+        'Error: artel: event "a" has params that could not be read, so it was not tracked',
+      ]);
+    },
+  );
 });
 
 describe("the age a tracked uninstalled carries", () => {

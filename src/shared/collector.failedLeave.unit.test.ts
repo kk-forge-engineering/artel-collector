@@ -318,3 +318,22 @@ describe("a change between the two states with an id whose session write fails",
     },
   );
 });
+
+describe("storage failures", () => {
+  it("recovers the last id on opt-out when storing a forget failed", async () => {
+    const harness = newHarness({ getId: () => USER_ID });
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    const collector = harness.restart({ storage });
+    await collector.track("sent");
+    await collector.flush();
+
+    failing.write = storageKey("forgets");
+    await collector.forget(USER_ID);
+    expect(harness.errors).toEqual([new Error("quota")]);
+
+    failing.write = undefined;
+    await collector.setState(AnalyticsState.OptedOut);
+
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+  });
+});

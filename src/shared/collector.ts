@@ -6,16 +6,9 @@ import {
   type EventParams,
   type UsageEvent,
 } from "./envelope.js";
+import { activeDaysBucket, ageInDays, newEvent, uninstalledParams } from "./fields.js";
 import {
-  activeDaysBucket,
-  ageInDays,
-  isLanguage,
-  languageTag,
-  newEvent,
-  uninstalledParams,
-} from "./fields.js";
-import {
-  accepted,
+  acceptedLanguage,
   checkedBuild,
   isTestKey,
   isUsableId,
@@ -85,7 +78,7 @@ export function newCoreCollector({
   const { key, mode } = options;
   const { clock, random } = host;
   const transports = transportsOf(options, host.newTransport);
-  const storage = newChannelStorage(newStringStorage(options.storage), options.key);
+  const storage = newChannelStorage(newStringStorage(options.storage), key);
   const reportError = (error: unknown): void => reportTo(options.onError, error);
   const lock = exclusive(options.lock);
   const getId = options.mode === Mode.Identified ? usableId(options.getId, reportError) : undefined;
@@ -93,13 +86,8 @@ export function newCoreCollector({
     options.mode === Mode.Anonymous ? undefined : newBrowserReader(options.browser, reportError);
   const browserLanguage = health
     ? undefined
-    : accepted("browserLanguage", languageTag(options.browserLanguage), isLanguage, reportError);
-  const uiLanguage = accepted(
-    "uiLanguage",
-    languageTag(options.uiLanguage),
-    isLanguage,
-    reportError,
-  );
+    : acceptedLanguage("browserLanguage", options.browserLanguage, reportError);
+  const uiLanguage = acceptedLanguage("uiLanguage", options.uiLanguage, reportError);
   const install = newInstallState({
     storage,
     sessionIdleMs: durationOr(options.sessionIdleMinutes, SESSION_IDLE_MINUTES) * 60_000,
@@ -356,7 +344,7 @@ export function newCoreCollector({
       const { browser, ...id } = identity ?? {};
       dropped = await outbox.add(
         {
-          key: options.key,
+          key,
           ...fields.product,
           ...(browser !== undefined && { browser }),
           ...(stamp.session !== undefined && { session: stamp.session }),
@@ -392,7 +380,7 @@ export function newCoreCollector({
   async function recordOptOut(): Promise<void> {
     const fields = fieldsIn(CollectionState.OptedOut);
     const dropped = await outbox.add(
-      { key: options.key, ...fields.product },
+      { key, ...fields.product },
       { name: LifecycleEvent.OptedOut, day: formatDay(localDateAt(clock.now())) },
     );
     await giveBack(dropped);

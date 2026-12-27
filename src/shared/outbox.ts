@@ -74,7 +74,7 @@ export function newOutbox({
   transport: Transport;
   /** Delivers a forget request, whose body is `{ key, id }`. */
   forgetTransport: Transport;
-  /** The longest an event waits in the queue before a send starts. */
+  /** The batching delay before a send. */
   sendDelayMs: number;
   /**
    * Resolves to the user that an envelope awaiting an id will name, or to undefined while the product does not know the

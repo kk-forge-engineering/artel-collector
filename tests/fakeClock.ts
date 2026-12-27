@@ -11,36 +11,28 @@ interface Timer {
  */
 export class FakeClock implements Clock {
   private current: number;
-  private readonly timers = new Map<number, Timer>();
-  private lastHandle = 0;
+  private readonly timers = new Set<Timer>();
 
   constructor(localTime: string) {
-    this.current = parseLocal(localTime);
+    this.current = Date.parse(localTime);
   }
 
   readonly now = (): number => this.current;
 
   readonly setTimeout = (callback: () => void, delayMs: number): (() => void) => {
-    this.lastHandle++;
-    const handle = this.lastHandle;
-    this.timers.set(handle, { due: this.current + delayMs, callback });
+    const timer = { due: this.current + delayMs, callback };
+    this.timers.add(timer);
     return () => {
-      this.timers.delete(handle);
+      this.timers.delete(timer);
     };
   };
 
-  /**
-   * Moves the time forward by `ms` and fires each timer that falls due, in due order. After each timer, waits until the
-   * work that timer started settles.
-   */
+  /** Advances by ms and fires due timers in order, yielding one event loop turn after each. */
   async advance(ms: number): Promise<void> {
     const target = this.current + ms;
-    // Work the test started, such as an answer it just gave, settles first. On a real host, that work settles before
-    // any timer fires.
     await settleWork();
-    for (let next = this.nextDue(target); next !== undefined; next = this.nextDue(target)) {
-      const [handle, timer] = next;
-      this.timers.delete(handle);
+    for (let timer = this.nextDue(target); timer !== undefined; timer = this.nextDue(target)) {
+      this.timers.delete(timer);
       this.current = Math.max(this.current, timer.due);
       timer.callback();
       await settleWork();
@@ -54,7 +46,7 @@ export class FakeClock implements Clock {
    * each timer that is now overdue.
    */
   setLocal(localTime: string): void {
-    this.current = parseLocal(localTime);
+    this.current = Date.parse(localTime);
   }
 
   setUtc(utcTime: string): void {
@@ -71,28 +63,20 @@ export class FakeClock implements Clock {
     this.current += minutes * 60_000;
   }
 
-  private nextDue(target: number): [number, Timer] | undefined {
-    let next: [number, Timer] | undefined;
-    for (const entry of this.timers) {
-      if (entry[1].due <= target && (next === undefined || entry[1].due < next[1].due)) {
-        next = entry;
+  private nextDue(target: number): Timer | undefined {
+    let next: Timer | undefined;
+    for (const timer of this.timers) {
+      if (timer.due <= target && (next === undefined || timer.due < next.due)) {
+        next = timer;
       }
     }
     return next;
   }
 }
 
-/**
- * Waits one turn of the host's real event loop. By then, the promises that the test or the fired timer started have
- * settled.
- */
+/** Yields one turn of the host's event loop. */
 function settleWork(): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, 0);
   });
-}
-
-function parseLocal(localTime: string): number {
-  // An ISO date-time without a zone parses as local time.
-  return new Date(localTime).getTime();
 }

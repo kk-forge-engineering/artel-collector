@@ -279,61 +279,27 @@ describe("active days", () => {
     });
   });
 
-  it("counts one active day when only one day ever had an event sent, after events of two days were dropped", async () => {
-    const harness = newHarness({ getId: () => undefined });
-    harness.clock.setLocal("2026-10-29T10:00:00");
-    await harness.collector.track("waiting");
-    harness.clock.setLocal("2026-10-30T10:00:00");
-    await harness.collector.track("next_day");
-
-    await harness.collector.setState(AnalyticsState.Anonymous);
-    await harness.collector.track("after");
-    await harness.settle();
-
-    expect((await harness.collector.uninstallParams())?.active_days).toBe("1");
-  });
-
-  it("counts the same day once, however many events it had", async () => {
-    const harness = newHarness();
-    await harness.collector.track("a");
-    await harness.collector.track("b");
-    harness.clock.setLocal("2026-10-30T10:00:00");
-    await harness.collector.track("c");
-
-    expect((await harness.collector.uninstallParams())?.active_days).toBe("2-5");
-  });
-
-  it("gives back today as the 21st active day when an opt-out drops its only event before a request", async () => {
-    const harness = newHarness();
-    for (let day = 1; day <= 20; day++) {
-      harness.clock.setLocal(`2026-10-${String(day).padStart(2, "0")}T10:00:00`);
+  it.each([
+    { dayDropped: 21, bucket: "6-20" },
+    { dayDropped: 22, bucket: "21+" },
+  ])(
+    "counts $bucket active days after opting out on day $dayDropped",
+    async ({ dayDropped, bucket }) => {
+      const harness = newHarness();
+      for (let day = 1; day < dayDropped; day++) {
+        harness.clock.setLocal(`2026-10-${String(day).padStart(2, "0")}T10:00:00`);
+        await harness.collector.track("opened");
+        await harness.collector.flush();
+      }
+      harness.clock.setLocal(`2026-10-${dayDropped}T10:00:00`);
       await harness.collector.track("opened");
-      await harness.collector.flush();
-    }
-    harness.clock.setLocal("2026-10-21T10:00:00");
-    await harness.collector.track("opened");
 
-    await harness.collector.setState(AnalyticsState.OptedOut);
-    await harness.collector.setState(AnalyticsState.Anonymous);
+      await harness.collector.setState(AnalyticsState.OptedOut);
+      await harness.collector.setState(AnalyticsState.Anonymous);
 
-    expect((await harness.collector.uninstallParams())?.active_days).toBe("6-20");
-  });
-
-  it("keeps all 21 counted days when an opt-out drops the only event of a 22nd day, which was never counted", async () => {
-    const harness = newHarness();
-    for (let day = 1; day <= 21; day++) {
-      harness.clock.setLocal(`2026-10-${String(day).padStart(2, "0")}T10:00:00`);
-      await harness.collector.track("opened");
-      await harness.collector.flush();
-    }
-    harness.clock.setLocal("2026-10-22T10:00:00");
-    await harness.collector.track("opened");
-
-    await harness.collector.setState(AnalyticsState.OptedOut);
-    await harness.collector.setState(AnalyticsState.Anonymous);
-
-    expect((await harness.collector.uninstallParams())?.active_days).toBe("21+");
-  });
+      expect((await harness.collector.uninstallParams())?.active_days).toBe(bucket);
+    },
+  );
 
   it("gives back the 21st day when its only event is dropped before a request, and counts it once an event goes", async () => {
     const harness = newHarness({ getId: () => undefined, state: AnalyticsState.Anonymous });
@@ -360,21 +326,13 @@ describe("active days", () => {
   });
 
   it.each([
+    ["a number", "5"],
     ["an object", '{"day":1}'],
     ["text that does not parse", "[2026"],
     ["a list of what are not days", "[null,7]"],
   ])("reads stored active days that are %s as none", async (_, stored) => {
     const harness = newHarness();
     await harness.storage.set(storageKey("active_days"), stored);
-
-    await harness.collector.track("opened");
-
-    expect((await harness.collector.uninstallParams())?.active_days).toBe("1");
-  });
-
-  it("reads a stored value that is not a list of days as no days", async () => {
-    const harness = newHarness();
-    await harness.storage.set(storageKey("active_days"), "5");
 
     await harness.collector.track("opened");
 

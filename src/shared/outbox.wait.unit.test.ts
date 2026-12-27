@@ -231,17 +231,15 @@ describe("the retry wait after the clock was set back", () => {
 
 describe("an opt-out during a retry wait", () => {
   it("sends the opted_out at the end of the wait, not at once", async () => {
-    const { harness, times } = newAnsweringHarness([() => ({ status: 429, retryAfter: "3" })]);
-    await harness.collector.track("a");
-    await harness.clock.advance(0);
-
-    await harness.collector.setState(AnalyticsState.OptedOut);
-    const sentAtOnce = times.length;
-    await harness.clock.advance(3_000);
-
-    // The opt-out dropped a, so the one request after the wait carries the opted_out.
-    expect(sentAtOnce).toBe(1);
-    expect(times).toHaveLength(2);
+    const { collector, clock, fetch } = newHarness();
+    fetch.respondNextWith(429, 1, { "Retry-After": "3" });
+    await collector.track("a");
+    await clock.advance(0);
+    await collector.setState(AnalyticsState.OptedOut);
+    await clock.advance(2_999);
+    expect(fetch.eventNames).toEqual(["a"]);
+    await clock.advance(1);
+    expect(fetch.eventNames).toEqual(["a", "opted_out"]);
   });
 });
 
@@ -252,39 +250,15 @@ describe("a status that is no HTTP status", () => {
     ["1000", 1000],
     ["-1", -1],
     ["600", 600],
-    ["a string", "200"],
+    ["the string 200", "200"],
+    ["the string 204", "204"],
+    ["an object without a status", { retryAfter: "1" }],
   ])("reads %s as a failed request, reports it and sends the envelope again", async (_, status) => {
     let calls = 0;
     const harness: Harness = newHarness({
       transport: async (body) => {
         calls++;
         return calls === 1 ? fromUntypedHost<number>(status) : harness.transport(body);
-      },
-    });
-
-    await harness.collector.track("a");
-    await harness.settle();
-
-    expect(calls).toBe(2);
-    expect(harness.fetch.eventNames).toEqual(["a"]);
-    expect(harness.errors).toEqual([
-      new Error(
-        "artel: the transport answered a status that is no whole number from 0 to 599, read as 0",
-      ),
-    ]);
-  });
-});
-
-describe("an answer that carries no status", () => {
-  it.each([
-    ["a string", "204"],
-    ["an object without a status", { retryAfter: "1" }],
-  ])("reads %s as a failed request, reports it and sends the envelope again", async (_, answer) => {
-    let calls = 0;
-    const harness: Harness = newHarness({
-      transport: async (body) => {
-        calls++;
-        return calls === 1 ? fromUntypedHost<number>(answer) : harness.transport(body);
       },
     });
 

@@ -246,22 +246,21 @@ describe("the app health entrypoint", () => {
     expect(fetch.requests).toEqual([]);
   });
 
+  const oldQueue = JSON.stringify([
+    {
+      qid: "0123456789abcdef",
+      envelope: {
+        key: KEY,
+        platform: "extension",
+        version: "3.1.0",
+        events: [{ name: "old_event", day: new Date().toISOString().slice(0, 10) }],
+      },
+    },
+  ]);
+
   it("does not send before it can remove an incompatible queue", async () => {
     const { chrome, fetch } = setup();
-    chrome.items.set(
-      QUEUE_KEY,
-      JSON.stringify([
-        {
-          qid: "0123456789abcdef",
-          envelope: {
-            key: KEY,
-            platform: "extension",
-            version: "3.1.0",
-            events: [{ name: "old_event", day: new Date().toISOString().slice(0, 10) }],
-          },
-        },
-      ]),
-    );
+    chrome.items.set(QUEUE_KEY, oldQueue);
     const set = chrome.storage.local.set;
     const write = vi.spyOn(chrome.storage.local, "set");
     let fails = true;
@@ -282,43 +281,27 @@ describe("the app health entrypoint", () => {
     expect(fetch.eventNames).toEqual(["operation"]);
   });
 
-  it.each(["session", "browser_language"])(
-    "drops a sealed batch with %s only in its wire body",
-    async (field) => {
-      const { chrome, fetch } = setup();
-      const envelope = {
-        key: KEY,
-        platform: "extension",
-        version: "3.1.0",
-        events: [
-          { name: "operation", day: new Date().toISOString().slice(0, 10), params: operation },
-        ],
-      };
-      const qid = "0123456789abcdef";
-      const body = JSON.stringify({ ...envelope, batch: qid, [field]: "not_allowed" });
-      chrome.items.set(QUEUE_KEY, JSON.stringify([{ qid, envelope, body }]));
-      const health = newHealthCollector({ key: KEY, origin: ORIGIN });
-
-      await health.flush();
-
-      expect(fetch.requests).toEqual([]);
-      expect(chrome.items.get(QUEUE_KEY)).toBe("[]");
+  it.each([
+    { field: "session", location: "body only", metadata: {} },
+    { field: "browser_language", location: "body only", metadata: {} },
+    {
+      field: "browser_language",
+      location: "body and metadata",
+      metadata: { browser_language: "en" },
     },
-  );
-
-  it("drops a sealed batch whose old wire body and metadata include browser_language", async () => {
+  ])("drops a sealed batch with $field in the $location", async ({ field, metadata }) => {
     const { chrome, fetch } = setup();
     const envelope = {
+      ...metadata,
       key: KEY,
       platform: "extension",
       version: "3.1.0",
-      browser_language: "en",
       events: [
         { name: "operation", day: new Date().toISOString().slice(0, 10), params: operation },
       ],
     };
     const qid = "0123456789abcdef";
-    const body = JSON.stringify({ ...envelope, batch: qid });
+    const body = JSON.stringify({ ...envelope, batch: qid, [field]: "en" });
     chrome.items.set(QUEUE_KEY, JSON.stringify([{ qid, envelope, body }]));
     const health = newHealthCollector({ key: KEY, origin: ORIGIN });
 
@@ -330,20 +313,7 @@ describe("the app health entrypoint", () => {
 
   it("does not send the ordinary extension's queue to health after an update", async () => {
     const { chrome, fetch } = setup();
-    chrome.items.set(
-      QUEUE_KEY,
-      JSON.stringify([
-        {
-          qid: "0123456789abcdef",
-          envelope: {
-            key: KEY,
-            platform: "extension",
-            version: "3.1.0",
-            events: [{ name: "old_event", day: new Date().toISOString().slice(0, 10) }],
-          },
-        },
-      ]),
-    );
+    chrome.items.set(QUEUE_KEY, oldQueue);
     const health = newHealthCollector({ key: KEY, origin: ORIGIN });
 
     await health.record(operation);

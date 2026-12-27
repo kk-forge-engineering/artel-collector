@@ -22,11 +22,6 @@ import { newWebLock } from "../web.js";
 
 const FORWARD_TYPE = "artel.track";
 /**
- * The event names the worker refuses from a content script: every system event, which the intake counts from any page
- * without the product's allowlist.
- */
-const REFUSED_NAMES: ReadonlySet<string> = new Set(SYSTEM_EVENTS);
-/**
  * The forwarded events the worker tracks in a minute from every tab and frame together. A page can open any number of
  * frames that run the content script, so only a limit in the worker bounds how fast a page can fill the queue and push
  * out what waits in it.
@@ -116,12 +111,7 @@ export function newExtensionCollectorOn(
         options.onError,
       );
     }
-    listenAsWorker(collectorWithUninstallPage, {
-      queueKey: channelStorageKey(options.key, QUEUE_KEY),
-      sendDelayMs: sendDelayMsOf(options),
-      clock: options.clock ?? systemClock,
-      onError: options.onError,
-    });
+    listenAsWorker(collectorWithUninstallPage, options);
   }
   return collectorWithUninstallPage;
 }
@@ -131,21 +121,11 @@ export function newExtensionCollectorOn(
  * events pages queue, and an empty `onStartup` listener. Chrome starts a worker with an `onStartup` listener when the
  * browser starts, so the access level is set again before any page or content script runs.
  */
-function listenAsWorker(
-  collector: Collector,
-  {
-    queueKey,
-    sendDelayMs,
-    clock,
-    onError,
-  }: {
-    /** The storage key of this channel's queue. */
-    queueKey: string;
-    sendDelayMs: number;
-    clock: Clock;
-    onError: ((error: Error) => void) | undefined;
-  },
-): void {
+function listenAsWorker(collector: Collector, options: ExtensionCollectorOptions): void {
+  const queueKey = channelStorageKey(options.key, QUEUE_KEY);
+  const sendDelayMs = sendDelayMsOf(options);
+  const clock = options.clock ?? systemClock;
+  const { onError } = options;
   const { runtime, storage } = chromeApi();
   // A page's own send cannot finish once the page closes, as when a popup closes right after an event. The worker
   // sends what pages queue within the send delay. Its own sends add no event to the queue, so they schedule nothing.
@@ -500,12 +480,11 @@ function isForwarded(message: unknown): message is { name: string; params?: Even
   return isForwardable(Reflect.get(message, "name"), Reflect.get(message, "params"));
 }
 
-/**
- * Tells whether the worker takes a forwarded event: one `track` takes, with a name outside `REFUSED_NAMES`, the
- * intake's system events.
- */
+/** Refuses system events because they bypass the product's event allowlist. */
 function isForwardable(name: unknown, params: unknown): boolean {
   return (
-    typeof name === "string" && !REFUSED_NAMES.has(name) && checkEvent(name, params) === undefined
+    typeof name === "string" &&
+    !SYSTEM_EVENTS.includes(name) &&
+    checkEvent(name, params) === undefined
   );
 }

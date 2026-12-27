@@ -1,7 +1,7 @@
 import { copyBrowser, type Browser } from "./browser.js";
 import type { CollectorOptions, Delivery, GetId } from "./collectorTypes.js";
 import { Platform } from "./envelope.js";
-import { isVersion } from "./fields.js";
+import { isLanguage, isVersion, languageTag } from "./fields.js";
 import type { Build } from "./stateFields.js";
 import type { StorageAdapter } from "./storage.js";
 
@@ -56,14 +56,14 @@ export function reportTo(onError: ((error: Error) => void) | undefined, error: u
   }
 }
 
-/** Returns `value` when it passes `check`, or reports it and returns undefined. */
-export function accepted(
+/** Returns the normalized language tag or reports an invalid tag and leaves it out. */
+export function acceptedLanguage(
   name: string,
-  value: string | undefined,
-  check: (candidate: unknown) => candidate is string,
+  language: string | undefined,
   reportError: ReportError,
 ): string | undefined {
-  if (value === undefined || check(value)) {
+  const value = languageTag(language);
+  if (value === undefined || isLanguage(value)) {
     return value;
   }
   reportError(new Error(`artel: ${name} ${quoted(value)} is not one the intake takes, left out`));
@@ -71,10 +71,8 @@ export function accepted(
 }
 
 /**
- * Returns the platform and the version of the options. Throws a `TypeError` that names the option for options the
- * intake would refuse every envelope of, or that only a host outside TypeScript passes: a platform, a key or a version
- * the intake does not take, an endpoint that is not https, a transport that is not a function, and a browser on a
- * platform that names none. A mistake in the build then fails its first run and its tests.
+ * Returns the platform and version. Throws a TypeError for an invalid platform, key, version, transport,
+ * endpoint or browser option. Endpoints require HTTPS except on development hosts, where HTTP also works.
  */
 export function checkedBuild(options: CollectorOptions): Build {
   checkOptions(options);

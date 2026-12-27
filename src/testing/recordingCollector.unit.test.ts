@@ -11,6 +11,7 @@ import { fromUntypedHost } from "#tests/untypedHost.js";
 describe("newRecordingCollector", () => {
   it("records the events it takes, starting anonymous, and sends nothing", async () => {
     const collector = newRecordingCollector();
+    expectTypeOf(collector).toEqualTypeOf<RecordingCollector<"anonymous">>();
 
     await collector.installed();
     await collector.installed();
@@ -139,30 +140,22 @@ describe("newRecordingCollector", () => {
     expect(recordingErrors).toHaveLength(1);
   });
 
-  it("refuses a state above its mode", async () => {
-    const errors: Error[] = [];
-    const collector = newRecordingCollector(Mode.Anonymous, {
-      onError: (error) => errors.push(error),
-    });
+  it.each([Mode.Anonymous, undefined])(
+    "refuses a pseudonymous state with mode %s",
+    async (mode) => {
+      const errors: Error[] = [];
+      const collector = newRecordingCollector(mode, {
+        onError: (error) => errors.push(error),
+      });
 
-    await collector.setState(fromUntypedHost(AnalyticsState.Pseudonymous));
+      await collector.setState(fromUntypedHost(AnalyticsState.Pseudonymous));
 
-    expect(await collector.getState()).toBe("anonymous");
-    expect(errors).toEqual([
-      new TypeError('artel: a channel of mode "anonymous" takes no state "pseudonymous"'),
-    ]);
-  });
-
-  it("is of an anonymous channel by default, as every product today is", async () => {
-    const errors: Error[] = [];
-    const collector = newRecordingCollector(undefined, { onError: (error) => errors.push(error) });
-
-    await collector.setState(fromUntypedHost(AnalyticsState.Pseudonymous));
-
-    expect(await collector.getState()).toBe("anonymous");
-    expect(errors).toHaveLength(1);
-    expectTypeOf(newRecordingCollector()).toEqualTypeOf<RecordingCollector<"anonymous">>();
-  });
+      expect(await collector.getState()).toBe("anonymous");
+      expect(errors).toEqual([
+        new TypeError('artel: a channel of mode "anonymous" takes no state "pseudonymous"'),
+      ]);
+    },
+  );
 });
 
 describe("queuedEvents", () => {

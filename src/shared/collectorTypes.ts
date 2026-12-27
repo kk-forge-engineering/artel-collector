@@ -73,7 +73,7 @@ export interface CommonOptions {
   storage: StorageAdapter;
   /** Minutes without events that end a session, 10 by default. */
   sessionIdleMinutes?: number | undefined;
-  /** The longest an event waits in the queue before a send starts, 5 seconds by default. */
+  /** Batching delay in seconds, 5 by default. Retries can take longer. */
   sendDelaySeconds?: number | undefined;
   /** Time and timers, the host's own by default. */
   clock?: Clock | undefined;

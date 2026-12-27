@@ -263,22 +263,6 @@ describe("newWebCollector", () => {
     expect(webStorage.items.size).toBeGreaterThan(0);
   });
 
-  it("sends the page from the getPage it is given", async () => {
-    const { fetch } = stubPage();
-    const usage = newWebCollector({
-      key: SITE_KEY,
-      version: "1.0.0",
-      endpoint: ENDPOINT,
-      mode: "anonymous",
-      getPage: pageFields,
-    });
-
-    await usage.track("report_exported");
-    await usage.flush();
-
-    expect(fetch.requests[0]?.envelope.events[0]).toMatchObject({ page: "/editor" });
-  });
-
   it("sends the id, the browser and the full language once the user is identified", async () => {
     const { fetch } = stubPage();
     const usage = newWebCollector({

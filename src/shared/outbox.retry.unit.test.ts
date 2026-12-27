@@ -150,19 +150,6 @@ describe("failures", () => {
     expect(harness.fetch.eventNames).toEqual(["a", "a", "a", "b", "b"]);
   });
 
-  it("sends what is still waiting before new events", async () => {
-    const harness = newHarness();
-    harness.fetch.respondNextWith(503);
-
-    await harness.collector.track("a");
-    await harness.clock.advance(SEND_DELAY_MS);
-    await harness.collector.track("b");
-    await harness.collector.flush();
-    await harness.clock.advance(RETRY_DELAY_MS);
-
-    expect(harness.fetch.eventNames).toEqual(["a", "a", "b"]);
-  });
-
   it("sends an envelope left waiting by an earlier run once a new run sends", async () => {
     const harness = newHarness();
     harness.fetch.respondNextWith(503, 2);

@@ -67,16 +67,14 @@ export function newRecordingCollector<M extends Mode = typeof Mode.Anonymous>(
       }
     },
     installed: async () => {
-      if (!isInstalled && state !== CollectionState.OptedOut) {
+      if (!isInstalled && record("installed")) {
         isInstalled = true;
         isVersionMarked = true;
-        record("installed");
       }
     },
     updated: async () => {
-      if (!isVersionMarked && state !== CollectionState.OptedOut) {
+      if (!isVersionMarked && record("updated")) {
         isVersionMarked = true;
-        record("updated");
       }
     },
     setState: async (next) => {

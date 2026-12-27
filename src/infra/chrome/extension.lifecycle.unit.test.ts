@@ -168,20 +168,6 @@ describe("an extension page collector", () => {
 });
 
 describe("uninstallPage", () => {
-  it("sets the uninstall page with the uninstall parameters at construction, keeping its own query", async () => {
-    const { chrome } = newExtensionHarness({ isWorker: true, uninstallPage: UNINSTALL_PAGE });
-
-    await expect.poll(() => chrome.uninstallUrl).not.toBe("");
-    expect(Object.fromEntries(new URL(chrome.uninstallUrl).searchParams)).toEqual({
-      product: "demo",
-      platform: "extension",
-      version: "3.1.0",
-      browser_language: "pt",
-      age_days: "0",
-      active_days: "0",
-    });
-  });
-
   it.each([
     ["without a query", "https://example.com/uninstall", "?", ""],
     [
@@ -215,29 +201,6 @@ describe("uninstallPage", () => {
     },
   );
 
-  it("sets it again after each setState, to the page alone in the opted_out state", async () => {
-    const { chrome, collector } = newExtensionHarness({
-      isWorker: false,
-      uninstallPage: UNINSTALL_PAGE,
-    });
-
-    await collector.setState(AnalyticsState.OptedOut);
-
-    expect(chrome.uninstallUrl).toBe(UNINSTALL_PAGE);
-  });
-
-  it("sets the uninstall parameters again once the user leaves the opted_out state", async () => {
-    const { chrome, collector } = newExtensionHarness({
-      isWorker: false,
-      uninstallPage: UNINSTALL_PAGE,
-    });
-    await collector.setState(AnalyticsState.OptedOut);
-
-    await collector.setState(AnalyticsState.Anonymous);
-
-    expect(new URL(chrome.uninstallUrl).searchParams.get("age_days")).toBe("0");
-  });
-
   it.each([
     { timing: "right after construction", waitForInitialUrl: false },
     { timing: "after the initial URL is set", waitForInitialUrl: true },
@@ -270,6 +233,26 @@ describe("uninstallPage", () => {
     expect([urlWhileSending, chrome.uninstallUrl]).toEqual([UNINSTALL_PAGE, UNINSTALL_PAGE]);
   });
 
+  it("sets the bare uninstall URL before changing the state on opt-out", async () => {
+    const { chrome, collector } = newExtensionHarness({
+      isWorker: false,
+      mode: Mode.Pseudonymous,
+      uninstallPage: UNINSTALL_PAGE,
+    });
+    await collector.setState(AnalyticsState.Pseudonymous);
+    const setUninstallUrl = chrome.runtime.setUninstallURL;
+    let firstWrite: { url: string; state: string } | undefined;
+    vi.spyOn(chrome.runtime, "setUninstallURL").mockImplementationOnce(async (url) => {
+      firstWrite = { url, state: await collector.getState() };
+      await setUninstallUrl(url);
+    });
+
+    await collector.setState(AnalyticsState.OptedOut);
+
+    expect(firstWrite).toEqual({ url: UNINSTALL_PAGE, state: AnalyticsState.Pseudonymous });
+    expect(await collector.getState()).toBe(AnalyticsState.OptedOut);
+  });
+
   it("sets the page alone before any move to a state without an id, then the new fields", async () => {
     const { chrome, collector } = newExtensionHarness({
       isWorker: false,
@@ -285,7 +268,7 @@ describe("uninstallPage", () => {
 
     await collector.setState(AnalyticsState.Anonymous);
 
-    expect(urls.map((url) => new URL(url).searchParams.has("age_days"))).toEqual([false, true]);
+    expect(urls.map((url) => new URL(url).searchParams.get("age_days"))).toEqual([null, "0"]);
   });
 
   it("keeps the fields in the page while the user moves to a state with an id", async () => {

@@ -12,7 +12,6 @@ export class FakePage {
     pathname: "/",
     search: "",
     hash: "",
-    hostname: "example.com",
   };
   readonly document = new FakeDocument("https://www.google.com/search?q=editor");
   readonly window = new EventTarget();
@@ -64,11 +63,10 @@ export function pageViews(harness: Harness): [string | undefined, string | undef
 
 /** Returns a harness whose collector reads its page from `location.pathname`, as the web collector does by default. */
 export function newPageHarness(): Harness {
-  const harness = newHarness({
+  return newHarness({
     platform: Platform.Web,
     getPage: () => ({ page: location.pathname }),
   });
-  return harness;
 }
 
 /** The routes the web app of `newHashRouteHarness` sends as pages. */

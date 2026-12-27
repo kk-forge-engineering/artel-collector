@@ -7,3 +7,25 @@ export function fromUntypedHost<T>(value: unknown): T {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a host outside TypeScript can pass anything.
   return value as T;
 }
+
+export const unreadableParams = [
+  [
+    "a getter that throws",
+    {
+      get boom(): string {
+        throw new Error("getter");
+      },
+    },
+  ],
+  [
+    "a proxy whose keys throw",
+    new Proxy(
+      {},
+      {
+        ownKeys: () => {
+          throw new Error("keys");
+        },
+      },
+    ),
+  ],
+] as const;
