@@ -8,7 +8,7 @@ import { newMemoryStorage } from "../shared/exports.js";
 import { FakeClock } from "#tests/fakeClock.js";
 import { FakeFetch } from "#tests/fakeFetch.js";
 import { stubListenedPage } from "#tests/fakePage.js";
-import { DESKTOP_KEY, ENDPOINT, USER_ID, VERSION } from "#tests/harness.js";
+import { DESKTOP_KEY, ENDPOINT, storageKey, USER_ID, VERSION } from "#tests/harness.js";
 import { fromUntypedHost } from "#tests/untypedHost.js";
 
 const OPTIONS = {
@@ -224,6 +224,30 @@ describe("newDesktopHealthCollector", () => {
     document.hide();
 
     await vi.waitFor(() => expect(fetch.eventNames).toEqual(["installed", "operation"]));
+  });
+
+  it("clears stored forget requests on a test channel without sending them", async () => {
+    const { items, fetch } = stubWebview();
+    const key = "desktop-test-aa131n3j11";
+    const forgets = storageKey("forgets", key);
+    items.set(forgets, JSON.stringify([USER_ID]));
+
+    await newDesktopHealthCollector({ ...HEALTH_OPTIONS, key }).flush();
+
+    expect(items.get(forgets)).toBe("[]");
+    expect(fetch.forgets).toEqual([]);
+  });
+
+  it("shows reports as off when startup cannot read the stored preference", async () => {
+    stubWebview();
+    await newDesktopHealthCollector(HEALTH_OPTIONS).setEnabled(false);
+    vi.spyOn(localStorage, "getItem").mockImplementation(() => {
+      throw new Error("read failed");
+    });
+
+    const restarted = newDesktopHealthCollector(HEALTH_OPTIONS);
+
+    expect(await restarted.isEnabled()).toBe(false);
   });
 
   it("sends nothing once it is switched off, and stays off after a restart", async () => {

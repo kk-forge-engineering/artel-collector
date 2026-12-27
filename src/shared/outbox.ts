@@ -28,8 +28,8 @@ const MAX_HTTP_STATUS = 599;
 /**
  * Holds the envelopes and the forget requests on their way to the intake. The forget requests leave first, then the
  * envelopes, one at a time, in the order they were made. A request the intake cannot take now goes again later, and
- * each wait doubles, up to five minutes. A longer `Retry-After` of a 429 or 503 sets the wait instead. Every context
- * that shares the storage keeps the longest wait any of them stored.
+ * each wait doubles, up to five minutes. A longer `Retry-After` of a 429 or 503 sets the wait instead, up to the
+ * same five minutes. Every context that shares the storage keeps the longest wait any of them stored.
  */
 interface Outbox {
   /**
@@ -58,6 +58,7 @@ export function newOutbox({
   lock,
   transport,
   forgetTransport,
+  settleForget,
   identify,
   mayLeave,
   giveBack,
@@ -74,11 +75,13 @@ export function newOutbox({
   transport: Transport;
   /** Delivers a forget request, whose body is `{ key, id }`. */
   forgetTransport: Transport;
+  /** Finishes local removal under the lock before the send takes any requests. */
+  settleForget: () => Promise<void>;
   /** The batching delay before a send. */
   sendDelayMs: number;
   /**
    * Resolves to the user that an envelope awaiting an id will name, or to undefined while the product does not know the
-   * id yet. The envelope then stays queued. It takes `lock` itself, so the outbox calls it outside the lock.
+   * id yet. The envelope then stays queued. The outbox calls it under `lock`.
    */
   identify: () => Promise<Identity | undefined>;
   /** Resolves to whether the user's current state lets the envelope leave. The outbox calls it under `lock`. */
@@ -189,6 +192,7 @@ export function newOutbox({
    */
   async function sendLeased(): Promise<void> {
     const { waitMs, forgets, leased } = await lock(async () => {
+      await settleForget();
       const wait = await retryWaitMs();
       return wait > 0
         ? { waitMs: wait, forgets: [], leased: [] }
@@ -259,11 +263,13 @@ export function newOutbox({
   async function startRequest(
     item: QueuedEnvelope,
   ): Promise<{ answer: ReturnType<typeof deliver> } | undefined> {
-    const identity = item.awaitsId === true ? await identify() : undefined;
     return lock(async () => {
+      // Another context can forget the user after this send leased the envelope.
+      await settleForget();
       if (!(await mayLeave(item))) {
         return undefined;
       }
+      const identity = item.awaitsId === true ? await identify() : undefined;
       const sealed = await queue.seal(item.qid, leaseTerms(), identity);
       if (sealed === undefined) {
         return undefined;

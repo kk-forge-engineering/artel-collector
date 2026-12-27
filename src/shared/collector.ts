@@ -10,7 +10,6 @@ import { activeDaysBucket, ageInDays, newEvent, uninstalledParams } from "./fiel
 import {
   acceptedLanguage,
   checkedBuild,
-  isTestKey,
   isUsableId,
   newBrowserReader,
   newStringStorage,
@@ -94,16 +93,17 @@ export function newCoreCollector({
     random,
     reportError,
   });
-  const queue = newQueue({ storage, random, reportError });
+  const queue = newQueue({ key, storage, random, reportError });
   const outbox = newOutbox({
     key,
     queue,
     storage,
     lock,
     ...transports,
+    settleForget,
     // The current state decides the id, so an envelope names no user once the state has left the one it was recorded
     // in. The state can change in this or another context after the lease.
-    identify: () => lock(async () => identityIn(await currentFields())),
+    identify: async () => identityIn(await currentFields()),
     mayLeave: async (item) => {
       if (item.isOptOut === true) {
         return true;
@@ -135,6 +135,7 @@ export function newCoreCollector({
    * holds the lock.
    */
   async function startOnce(): Promise<void> {
+    await settleForget();
     if (started) {
       return;
     }
@@ -218,7 +219,7 @@ export function newCoreCollector({
     await giveBack(await queue.removeIdentified(last));
     await install.endSession();
     if (isUsableId(last)) {
-      await queueForget(last);
+      await queue.addForget(last);
     }
     // The install id goes before the last id. A run that stops between them then keeps the last id, and the next run
     // leaves it again.
@@ -226,10 +227,26 @@ export function newCoreCollector({
     await install.setLastId("");
   }
 
-  /** Stores a forget request for the live key. The intake refuses forgets with test keys. */
-  async function queueForget(id: string): Promise<void> {
-    if (!isTestKey(key)) {
-      await queue.addForget(id);
+  /** Resumes local removal before another context can record or send events for the same id. */
+  async function settleForget(): Promise<void> {
+    const id = await queue.unfinishedForget();
+    if (isUsableId(id)) {
+      // Remove the events first to free space if the request did not fit in storage.
+      await forgetLocally(id);
+      if (!health) {
+        await queue.addForget(id);
+      }
+      await queue.finishForget();
+    }
+  }
+
+  async function forgetLocally(id: string): Promise<void> {
+    if ((await install.lastId()) === id) {
+      // Events waiting after the last user belong to that user. The next id starts a new session.
+      await giveBack(await queue.removeIdentified(id));
+      await install.forgetLastId();
+    } else {
+      await giveBack(await queue.removeId(id));
     }
   }
 
@@ -498,7 +515,8 @@ export function newCoreCollector({
       return hasRequest ? flush() : undefined;
     },
 
-    getState: () => serialize(currentState, CollectionState.Anonymous),
+    getState: () =>
+      serialize(currentState, health ? CollectionState.OptedOut : CollectionState.Anonymous),
 
     flush,
 
@@ -509,15 +527,9 @@ export function newCoreCollector({
         return;
       }
       const hasRequest = await serialize(async () => {
-        await queueForget(id);
-        // The intake deletes the id's events, so each envelope of the id gives back its marks, sent or not.
-        await giveBack(await queue.removeId(id));
-        // The events that wait for an id after the last user are that user's, so they go with it. The next id counts
-        // as another user, so the events that wait after the forget never go under it.
-        if ((await install.lastId()) === id) {
-          await giveBack(await queue.removeIdentified());
-          await install.forgetLastId();
-        }
+        await queue.beginForget(id);
+        await forgetLocally(id);
+        await queue.finishForget();
         return true;
       }, false);
       if (hasRequest) {

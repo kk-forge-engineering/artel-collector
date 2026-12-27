@@ -276,6 +276,7 @@ const texts: Record<string, Omit<HealthSetting, "linkUrl">> = {
   },
   "zh-HK": traditionalChinese,
   "zh-TW": traditionalChinese,
+  "zh-MO": traditionalChinese,
 };
 
 /**
@@ -290,7 +291,9 @@ export function healthSetting({
   privacyPage: string;
 }): HealthSetting {
   return {
-    ...(texts[language] ?? texts[primaryLanguage(language)] ?? english),
+    ...(/^zh-Hant(?:-|$)/i.test(language)
+      ? traditionalChinese
+      : (texts[language] ?? texts[primaryLanguage(language)] ?? english)),
     linkUrl: `${privacyPage}#${APP_HEALTH_SECTION}`,
   };
 }

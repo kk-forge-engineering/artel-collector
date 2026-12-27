@@ -4,5 +4,5 @@ on:
     branches: [main]
 jobs:
   release:
-    uses: kk-forge-engineering/gh-actions/.github/workflows/release-npm.yml@v4
+    uses: kk-forge-engineering/gh-actions/.github/workflows/release-npm.yml@v6
     permissions: { contents: write, id-token: write }

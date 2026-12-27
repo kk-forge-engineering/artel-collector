@@ -16,6 +16,7 @@ const FIRST_LEASE = { holder: "first", now: 0, until: 60_000 };
 
 function newTestQueue(storage = newMemoryStorage()): ReturnType<typeof newQueue> {
   return newQueue({
+    key: KEY,
     storage,
     random: { bytes: (count) => crypto.getRandomValues(new Uint8Array(count)) },
     reportError: () => undefined,
