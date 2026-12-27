@@ -192,6 +192,10 @@ export function newQueue({
     return { kept: items.filter((item) => !gone.has(item)), dropped: unsent(dropped) };
   }
 
+  async function pendingForgets(): Promise<string[]> {
+    return isTestKey(key) ? [] : readForgets();
+  }
+
   /** Returns the stored forget requests. Reports malformed text and treats it as empty. */
   async function readForgets(): Promise<string[]> {
     const ids = parseStringList(await storage.get(FORGETS_KEY));
@@ -331,16 +335,16 @@ export function newQueue({
     },
 
     beginForget: async (id) => {
-      const ids = await readForgets();
+      const ids = await pendingForgets();
       await storage.set(UNFINISHED_FORGET_KEY, id);
       await addForget(id, ids);
     },
     unfinishedForget: () => storage.get(UNFINISHED_FORGET_KEY),
     finishForget: () => storage.set(UNFINISHED_FORGET_KEY, ""),
 
-    addForget: async (id) => addForget(id, await readForgets()),
+    addForget: async (id) => addForget(id, await pendingForgets()),
 
-    forgets: readForgets,
+    forgets: pendingForgets,
     holdsRequests: async () => {
       if ((parseQueue(await storage.get(QUEUE_KEY))?.length ?? 0) > 0) {
         return true;

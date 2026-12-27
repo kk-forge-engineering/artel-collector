@@ -383,6 +383,47 @@ describe("a forget interrupted after the request was stored", () => {
 });
 
 describe("storage failures", () => {
+  it("forgets locally with a test key even when the forget list cannot be read", async () => {
+    const key = "extension-test-aa131n3j11";
+    const harness = newHarness({ key, getId: () => USER_ID });
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    const collector = harness.restart({ storage });
+    await collector.track("before");
+
+    failing.read = storageKey("forgets", key);
+    await collector.forget(USER_ID);
+    failing.read = undefined;
+    await collector.track("after");
+    await collector.flush();
+
+    expect(harness.fetch.eventNames).toEqual(["after"]);
+    expect(harness.fetch.forgets).toEqual([]);
+    expect(harness.errors).toEqual([]);
+  });
+
+  it("frees space for a forget on restart by dropping the user's queued events", async () => {
+    const harness = newHarness({ getId: () => USER_ID });
+    const storage: StorageAdapter = {
+      get: (key) => harness.storage.get(key),
+      set: async (key, value) => {
+        if (key === storageKey("forgets") && (await harness.storage.get(QUEUE_KEY)) !== "[]") {
+          throw new Error("quota");
+        }
+        await harness.storage.set(key, value);
+      },
+    };
+    const collector = harness.restart({ storage });
+    await collector.track("before");
+    await collector.forget(USER_ID);
+    expect(harness.errors).toEqual([new Error("quota")]);
+
+    await harness.restart({ storage }).flush();
+
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+    expect(harness.fetch.eventNames).toEqual([]);
+    expect(harness.errors).toEqual([new Error("quota")]);
+  });
+
   it("recovers the last id on opt-out when storing a forget failed", async () => {
     const harness = newHarness({ getId: () => USER_ID });
     const { storage, failing } = newBreakableStorage(harness.storage);

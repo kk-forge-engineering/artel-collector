@@ -231,15 +231,16 @@ export function newCoreCollector({
   async function settleForget(): Promise<void> {
     const id = await queue.unfinishedForget();
     if (isUsableId(id)) {
-      // A stopped run may have stored only the id for cleanup.
+      // Remove the events first to free space if the request did not fit in storage.
+      await forgetLocally(id);
       if (!health) {
         await queue.addForget(id);
       }
-      await finishForget(id);
+      await queue.finishForget();
     }
   }
 
-  async function finishForget(id: string): Promise<void> {
+  async function forgetLocally(id: string): Promise<void> {
     if ((await install.lastId()) === id) {
       // Events waiting after the last user belong to that user. The next id starts a new session.
       await giveBack(await queue.removeIdentified(id));
@@ -247,7 +248,6 @@ export function newCoreCollector({
     } else {
       await giveBack(await queue.removeId(id));
     }
-    await queue.finishForget();
   }
 
   /**
@@ -528,7 +528,8 @@ export function newCoreCollector({
       }
       const hasRequest = await serialize(async () => {
         await queue.beginForget(id);
-        await finishForget(id);
+        await forgetLocally(id);
+        await queue.finishForget();
         return true;
       }, false);
       if (hasRequest) {
