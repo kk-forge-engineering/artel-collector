@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { newSharedLock } from "#tests/sharedLock.js";
 import { AnalyticsState, Mode, type GetId, type StorageAdapter } from "./exports.js";
 import {
   newHarness,
@@ -315,6 +316,68 @@ describe("a change between the two states with an id whose session write fails",
       expect(after?.id_kind).toBe(AnalyticsState.Pseudonymous);
       expect(after?.session).toMatch(/^[\da-z]{12}$/);
       expect(after?.session).not.toBe(before?.session);
+    },
+  );
+});
+
+describe("a forget interrupted after the request was stored", () => {
+  it("drops an already leased event when another context forgets the user during a send", async () => {
+    const harness = newHarness({ getId: () => USER_ID, lock: newSharedLock() });
+    const { storage, failing } = newBreakableStorage(harness.storage);
+    const other = harness.restart({ storage });
+    const sender = harness.restart({
+      transport: async (body) => {
+        const answer = await harness.transport(body);
+        if (harness.fetch.requests.length === 1) {
+          failing.read = QUEUE_KEY;
+          await other.forget(USER_ID);
+          failing.read = undefined;
+        }
+        return answer;
+      },
+    });
+    await sender.track("in_flight");
+    harness.clock.jumpMinutes(11);
+    await sender.track("leased");
+
+    await sender.flush();
+    await other.flush();
+
+    expect(harness.errors).toEqual([new Error("read failed")]);
+    expect(harness.fetch.eventNames).toEqual(["in_flight"]);
+    expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+  });
+
+  it.each(["timer", "restart", "another active collector"])(
+    "removes old events before delivery by %s",
+    async (sender) => {
+      let id: string | undefined = USER_ID;
+      const harness = newHarness({ getId: () => id, lock: newSharedLock() });
+      const { storage, failing } = newBreakableStorage(harness.storage);
+      const collector = harness.restart({ storage });
+      await harness.collector.getState();
+      await collector.track("before");
+      id = undefined;
+      await collector.track("waiting");
+
+      failing.write = QUEUE_KEY;
+      await collector.forget(USER_ID);
+      failing.write = undefined;
+      expect(harness.errors).toEqual([new Error("quota")]);
+      expect(await storage.get(storageKey("forgets"))).toBe(JSON.stringify([USER_ID]));
+
+      id = USER_ID;
+      if (sender === "timer") {
+        await harness.clock.advance(0);
+      }
+      const resumed = sender === "restart" ? harness.restart() : harness.collector;
+      await resumed.track("after");
+      await resumed.flush();
+
+      expect(harness.fetch.forgets.map(({ id }) => id)).toEqual([USER_ID]);
+      expect(harness.fetch.events).toMatchObject([
+        { name: "after", first: ["day", "week", "month", "quarter", "year"] },
+      ]);
     },
   );
 });

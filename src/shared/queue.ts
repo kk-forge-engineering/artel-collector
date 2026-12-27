@@ -7,12 +7,14 @@ import {
 } from "./envelope.js";
 import { isLanguage, isVersion, primaryLanguage } from "./fields.js";
 import { isHealthEvent } from "./health.js";
+import { isTestKey } from "./hostInput.js";
 import { newRandomId, type Random } from "./random.js";
 import { parseStringList, type StorageAdapter } from "./storage.js";
 
 export const QUEUE_KEY = "queue";
 /** Names the ids of the stored forget requests, a JSON list. */
 const FORGETS_KEY = "forgets";
+const UNFINISHED_FORGET_KEY = "unfinished_forget";
 const MAX_ENVELOPE_EVENTS = 100;
 /** Limits appends before sealing, leaving room under the 64 KiB keepalive and intake limit. */
 const MAX_ENVELOPE_BYTES = 60_000;
@@ -117,6 +119,10 @@ export interface Queue {
    * Drops envelopes from outside this health channel and all pending forget requests.
    */
   discardNonHealth(health: HealthChannel): Promise<QueuedEnvelope[]>;
+  /** Stores the id until local removal finishes, even if the request is already waiting for retry. */
+  beginForget(id: string): Promise<void>;
+  unfinishedForget(): Promise<string | undefined>;
+  finishForget(): Promise<void>;
   /** Stores the id of a forget request, unless it is stored already. */
   addForget(id: string): Promise<void>;
   /** Resolves to the ids of the stored forget requests, oldest first. */
@@ -128,10 +134,12 @@ export interface Queue {
 
 /** Returns a queue in `storage`. The caller holds a lock around each call. */
 export function newQueue({
+  key,
   storage,
   random,
   reportError,
 }: {
+  key: string;
   storage: StorageAdapter;
   /** Makes the queue ids. */
   random: Random;
@@ -195,6 +203,13 @@ export function newQueue({
 
   async function writeForgets(ids: string[]): Promise<void> {
     await storage.set(FORGETS_KEY, JSON.stringify(ids));
+  }
+
+  /** The intake refuses forget requests with test keys. */
+  async function addForget(id: string, ids: string[]): Promise<void> {
+    if (!isTestKey(key) && !ids.includes(id)) {
+      await writeForgets([...ids, id]);
+    }
   }
 
   /** Drops the envelopes `isDropped` picks and resolves to them. Writes nothing when it picks none. */
@@ -315,12 +330,15 @@ export function newQueue({
       return unsent(dropped);
     },
 
-    addForget: async (id) => {
+    beginForget: async (id) => {
       const ids = await readForgets();
-      if (!ids.includes(id)) {
-        await writeForgets([...ids, id]);
-      }
+      await storage.set(UNFINISHED_FORGET_KEY, id);
+      await addForget(id, ids);
     },
+    unfinishedForget: () => storage.get(UNFINISHED_FORGET_KEY),
+    finishForget: () => storage.set(UNFINISHED_FORGET_KEY, ""),
+
+    addForget: async (id) => addForget(id, await readForgets()),
 
     forgets: readForgets,
     holdsRequests: async () => {
@@ -331,7 +349,9 @@ export function newQueue({
         reportError(error);
         return undefined;
       });
-      return parseStringList(stored)?.length !== 0;
+      return (
+        parseStringList(stored)?.length !== 0 || Boolean(await storage.get(UNFINISHED_FORGET_KEY))
+      );
     },
 
     removeForget: async (id) =>
