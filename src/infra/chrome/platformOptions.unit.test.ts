@@ -232,7 +232,7 @@ describe("options only untyped code passes", () => {
     },
   );
 
-  it("keeps a session 10 minutes for a session idle time of NaN", async () => {
+  it("starts a new session at 10 idle minutes when sessionIdleMinutes is NaN", async () => {
     const harness = newHarness({
       getId: () => USER_ID,
       sessionIdleMinutes: Number.NaN,
@@ -240,9 +240,9 @@ describe("options only untyped code passes", () => {
     });
 
     await harness.collector.track("a");
-    await harness.clock.advance(9 * 60_000);
+    await harness.clock.advance(10 * 60_000 - 1);
     await harness.collector.track("b");
-    await harness.clock.advance(11 * 60_000);
+    await harness.clock.advance(10 * 60_000);
     await harness.collector.track("c");
     await harness.clock.advance(0);
 
